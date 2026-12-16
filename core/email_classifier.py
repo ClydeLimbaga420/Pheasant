@@ -14,77 +14,186 @@ CATEGORIES = {
 
 
 KEYWORDS = {
-    "Promotions": [
-        "sale", "discount", "promo", "offer",
-        "limited time", "coupon", "buy now",
-        "shop now", "deal"
+    "Potential Spam": [
+        "claim your prize",
+        "you won a prize",
+        "claim reward",
+        "free money",
+        "send your password",
+        "share your password",
+        "guaranteed earnings",
+        "you have been selected"
     ],
 
-    "Social": [
-        "facebook", "instagram", "tiktok",
-        "linkedin", "twitter", "followed you",
-        "mentioned you", "friend request"
+    "Important": [
+        "school",
+        "university",
+        "college",
+        "professor",
+        "teacher",
+        "assignment",
+        "examination",
+        "exam schedule",
+        "class schedule",
+        "meeting",
+        "deadline",
+        "application",
+        "interview",
+        "project",
+        "work",
+        "employment",
+        "job offer",
+        "contract",
+        "personal message",
+        "family",
+        "appointment"
     ],
 
     "Updates": [
-        "receipt", "invoice", "order confirmation",
-        "verification code", "password reset",
-        "payment received", "delivery update",
-        "transaction"
+        "receipt",
+        "invoice",
+        "order confirmation",
+        "verification code",
+        "one-time password",
+        "password reset",
+        "payment received",
+        "delivery update",
+        "transaction",
+        "bank statement",
+        "billing statement",
+        "security alert",
+        "login alert",
+        "account activity",
+        "subscription renewal",
+        "purchase confirmation"
     ],
 
     "Newsletters": [
-        "newsletter", "unsubscribe",
-        "weekly digest", "monthly update",
-        "mailing list"
+        "newsletter",
+        "weekly digest",
+        "monthly digest",
+        "weekly roundup",
+        "monthly roundup",
+        "mailing list",
+        "edition of our newsletter"
     ],
 
-    "Potential Spam": [
-        "claim your prize", "you won",
-        "urgent action required",
-        "send your password", "claim reward",
-        "free money"
+    "Social": [
+        "facebook",
+        "instagram",
+        "tiktok",
+        "linkedin",
+        "twitter",
+        "x.com",
+        "followed you",
+        "mentioned you",
+        "friend request",
+        "new follower",
+        "liked your post",
+        "commented on your post",
+        "tagged you"
+    ],
+
+    "Promotions": [
+        "sale",
+        "discount",
+        "promo code",
+        "special offer",
+        "limited time offer",
+        "coupon",
+        "buy now",
+        "shop now",
+        "exclusive deal",
+        "flash sale",
+        "save up to",
+        "seasonal offer",
+        "clearance sale"
     ]
 }
 
 
+IMPORTANT_SENDER_TERMS = [
+    "school",
+    "university",
+    "college",
+    "bank",
+    "government",
+    "gov.ph",
+    "hospital",
+    "clinic"
+]
+
+
+def contains_keyword(text, keywords):
+    """Check for keywords and phrases without partial-word matches."""
+
+    for keyword in keywords:
+        pattern = r"(?<!\w)" + re.escape(keyword.lower()) + r"(?!\w)"
+
+        if re.search(pattern, text):
+            return True
+
+    return False
+
+
 def classify_email(email):
-    subject = email.get("subject", "").lower()
-    sender = email.get("sender_email", "").lower()
-    body = email.get("body", "").lower()
-    snippet = email.get("snippet", "").lower()
+    """Classify an email using conservative keyword rules."""
 
-    content = f"{subject} {sender} {body} {snippet}"
+    subject = str(email.get("subject", "")).lower()
+    sender = str(email.get("sender_email", "")).lower()
+    sender_name = str(email.get("sender_name", "")).lower()
+    body = str(email.get("body", "")).lower()
+    snippet = str(email.get("snippet", "")).lower()
 
-    # Check for potentially suspicious messages first
-    if any(word in content for word in KEYWORDS["Potential Spam"]):
+    content = " ".join([
+        subject,
+        sender,
+        sender_name,
+        snippet,
+        body
+    ])
+
+    labels = email.get("labels", [])
+
+    # Gmail's own personal-category label is a useful
+    # additional protection signal.
+    if "CATEGORY_PERSONAL" in labels:
+        return "Important"
+
+    # Never classify obvious transactional or security
+    # messages as promotional cleanup candidates.
+    if contains_keyword(content, KEYWORDS["Updates"]):
+        return "Updates"
+
+    # Protect likely school, employment, and personal messages.
+    if contains_keyword(content, KEYWORDS["Important"]):
+        return "Important"
+
+    if any(term in sender for term in IMPORTANT_SENDER_TERMS):
+        return "Important"
+
+    # Suspicious messages are not automatically cleaned.
+    if contains_keyword(content, KEYWORDS["Potential Spam"]):
         return "Potential Spam"
 
-    # Check other categories
-    for category in [
-        "Promotions",
-        "Social",
-        "Updates",
-        "Newsletters"
-    ]:
-        if any(word in content for word in KEYWORDS[category]):
-            return category
+    # Newsletter signals.
+    if contains_keyword(content, KEYWORDS["Newsletters"]):
+        return "Newsletters"
 
-    # Detect emails that look personally important
-    important_words = [
-        "school", "professor", "teacher",
-        "meeting", "deadline", "application",
-        "interview", "project", "work",
-        "urgent", "important"
-    ]
+    # Social notifications.
+    if contains_keyword(content, KEYWORDS["Social"]):
+        return "Social"
 
-    if any(word in content for word in important_words):
-        return "Important"
+    # Promotional messages.
+    if contains_keyword(content, KEYWORDS["Promotions"]):
+        return "Promotions"
 
     return "Uncertain"
 
 
 def classify_emails(emails):
+    """Classify all scanned emails."""
+
     results = []
 
     for email in emails:

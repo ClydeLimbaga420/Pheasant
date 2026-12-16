@@ -6,10 +6,11 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SCOPES = [
-    "https://www.googleapis.com/auth/gmail.readonly"
+    "https://www.googleapis.com/auth/gmail.modify"
 ]
 
 
@@ -26,17 +27,25 @@ def connect_gmail():
 
     if token_file.exists():
         credentials = Credentials.from_authorized_user_file(
-            str(token_file), SCOPES
+            str(token_file),
+            SCOPES
         )
 
     if not credentials or not credentials.valid:
 
-        if credentials and credentials.expired and credentials.refresh_token:
+        if (
+            credentials
+            and credentials.expired
+            and credentials.refresh_token
+        ):
             credentials.refresh(Request())
 
         else:
+            # Existing read-only authorization cannot grant
+            # the new Gmail modify permission.
             flow = InstalledAppFlow.from_client_secrets_file(
-                str(client_file), SCOPES
+                str(client_file),
+                SCOPES
             )
 
             credentials = flow.run_local_server(port=0)
@@ -49,5 +58,6 @@ def connect_gmail():
     return build(
         "gmail",
         "v1",
-        credentials=credentials
+        credentials=credentials,
+        cache_discovery=False
     )

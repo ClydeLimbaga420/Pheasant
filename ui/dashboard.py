@@ -1,4 +1,3 @@
-
 import sys
 
 from PySide6.QtCore import Qt, QThread, Signal
@@ -29,16 +28,13 @@ from core.cleanup_engine import evaluate_emails
 from database.db import initialize_database, save_scan_results
 
 
-# ==========================================================
-# SCAN WORKER
-# ==========================================================
-
 class ScanWorker(QThread):
 
-    finished = Signal(list)
-    error = Signal(str)
-    status = Signal(str)
-    progress = Signal(int, int, str)
+    scan_completed = Signal(list)
+    scan_error = Signal(str)
+    scan_status = Signal(str)
+    scan_progress = Signal(int, int, str)
+    scan_cancelled = Signal()
 
     def __init__(self, max_results=50):
         super().__init__()
@@ -48,25 +44,30 @@ class ScanWorker(QThread):
 
     def cancel(self):
         self.cancelled = True
-
-        # Also request interruption for the worker thread.
         self.requestInterruption()
 
     def should_cancel(self):
-        return self.cancelled or self.isInterruptionRequested()
+        return (
+            self.cancelled
+            or self.isInterruptionRequested()
+        )
 
     def report_progress(self, current, total, subject):
-        self.progress.emit(current, total, subject)
+        self.scan_progress.emit(
+            current,
+            total,
+            subject
+        )
 
     def run(self):
 
         try:
-            self.status.emit("Connecting to Gmail...")
+            self.scan_status.emit("Connecting to Gmail...")
 
             service = connect_gmail()
 
             if self.should_cancel():
-                self.error.emit("Scan cancelled.")
+                self.scan_cancelled.emit()
                 return
 
             profile = service.users().getProfile(
@@ -75,7 +76,9 @@ class ScanWorker(QThread):
 
             account_email = profile.get("emailAddress")
 
-            self.status.emit("Scanning your inbox...")
+            self.scan_status.emit(
+                "Retrieving inbox messages..."
+            )
 
             emails = scan_emails(
                 service,
@@ -85,41 +88,43 @@ class ScanWorker(QThread):
             )
 
             if self.should_cancel():
-                self.error.emit("Scan cancelled. Results were not saved.")
+                self.scan_cancelled.emit()
                 return
 
-            self.status.emit("Classifying emails...")
+            self.scan_status.emit(
+                "Classifying emails..."
+            )
 
             emails = classify_emails(emails)
 
             if self.should_cancel():
-                self.error.emit("Scan cancelled. Results were not saved.")
+                self.scan_cancelled.emit()
                 return
 
-            self.status.emit("Evaluating cleanup recommendations...")
+            self.scan_status.emit(
+                "Evaluating cleanup recommendations..."
+            )
 
             emails = evaluate_emails(emails)
 
             if self.should_cancel():
-                self.error.emit("Scan cancelled. Results were not saved.")
+                self.scan_cancelled.emit()
                 return
 
-            self.status.emit("Saving results to database...")
+            self.scan_status.emit(
+                "Saving scan results..."
+            )
 
             save_scan_results(
                 emails,
                 account_email=account_email
             )
 
-            self.finished.emit(emails)
+            self.scan_completed.emit(emails)
 
         except Exception as error:
-            self.error.emit(str(error))
+            self.scan_error.emit(str(error))
 
-
-# ==========================================================
-# MAIN DASHBOARD
-# ==========================================================
 
 class PheasantDashboard(QMainWindow):
 
@@ -136,10 +141,6 @@ class PheasantDashboard(QMainWindow):
         self.setup_ui()
         self.apply_styles()
 
-    # ======================================================
-    # UI SETUP
-    # ======================================================
-
     def setup_ui(self):
 
         central = QWidget()
@@ -150,8 +151,8 @@ class PheasantDashboard(QMainWindow):
         main_layout.setSpacing(18)
 
         # HEADER
-        header = QHBoxLayout()
 
+        header = QHBoxLayout()
         title_area = QVBoxLayout()
 
         title = QLabel("Pheasant AI")
@@ -183,6 +184,7 @@ class PheasantDashboard(QMainWindow):
         main_layout.addLayout(header)
 
         # SUMMARY CARDS
+
         cards = QHBoxLayout()
         cards.setSpacing(14)
 
@@ -209,7 +211,8 @@ class PheasantDashboard(QMainWindow):
 
         main_layout.addLayout(cards)
 
-        # SCANNING PROGRESS
+        # PROGRESS
+
         progress_frame = QFrame()
         progress_frame.setObjectName("progressFrame")
 
@@ -222,14 +225,14 @@ class PheasantDashboard(QMainWindow):
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        self.progress_bar.setTextVisible(True)
 
         progress_layout.addWidget(self.progress_label)
         progress_layout.addWidget(self.progress_bar)
 
         main_layout.addWidget(progress_frame)
 
-        # EMAIL SECTION HEADER
+        # EMAIL SECTION
+
         section_header = QHBoxLayout()
 
         section_title = QLabel("Inbox Analysis")
@@ -266,7 +269,8 @@ class PheasantDashboard(QMainWindow):
 
         main_layout.addLayout(section_header)
 
-        # EMAIL TABLE
+        # TABLE
+
         self.table = QTableWidget(0, 5)
 
         self.table.setHorizontalHeaderLabels([
@@ -302,7 +306,8 @@ class PheasantDashboard(QMainWindow):
 
         main_layout.addWidget(self.table, 1)
 
-        # EMAIL DETAILS
+        # DETAILS
+
         details_frame = QFrame()
         details_frame.setObjectName("detailsFrame")
 
@@ -313,30 +318,23 @@ class PheasantDashboard(QMainWindow):
 
         self.details = QTextEdit()
         self.details.setReadOnly(True)
+        self.details.setMaximumHeight(150)
 
         self.details.setPlaceholderText(
             "Select an email to view its details."
         )
-
-        self.details.setMaximumHeight(150)
 
         details_layout.addWidget(details_title)
         details_layout.addWidget(self.details)
 
         main_layout.addWidget(details_frame)
 
-        # STATUS FOOTER
-        self.status_label = QLabel(
-            "Ready. Connect your Gmail account by scanning your inbox."
-        )
+        # STATUS
 
+        self.status_label = QLabel("Ready.")
         self.status_label.setObjectName("statusLabel")
 
         main_layout.addWidget(self.status_label)
-
-    # ======================================================
-    # SUMMARY CARDS
-    # ======================================================
 
     def create_card(self, title, value):
 
@@ -358,10 +356,6 @@ class PheasantDashboard(QMainWindow):
 
         return card
 
-    # ======================================================
-    # STYLING
-    # ======================================================
-
     def apply_styles(self):
 
         self.setStyleSheet("""
@@ -378,7 +372,8 @@ class PheasantDashboard(QMainWindow):
                 color: #FFFFFF;
             }
 
-            QLabel#subtitle {
+            QLabel#subtitle,
+            QLabel#statusLabel {
                 color: #9298A7;
             }
 
@@ -386,10 +381,6 @@ class PheasantDashboard(QMainWindow):
                 font-size: 15pt;
                 font-weight: bold;
                 color: #FFFFFF;
-            }
-
-            QLabel#statusLabel {
-                color: #9298A7;
             }
 
             QFrame#summaryCard,
@@ -402,7 +393,6 @@ class PheasantDashboard(QMainWindow):
 
             QLabel#cardTitle {
                 color: #A3A9B7;
-                font-size: 10pt;
             }
 
             QLabel#cardValue {
@@ -505,9 +495,7 @@ class PheasantDashboard(QMainWindow):
             }
         """)
 
-    # ======================================================
-    # SCAN CONTROLS
-    # ======================================================
+    # SCANNING
 
     def start_scan(self):
 
@@ -516,44 +504,36 @@ class PheasantDashboard(QMainWindow):
 
         self.scan_button.setEnabled(False)
         self.cancel_button.setEnabled(True)
-
         self.scan_button.setText("Scanning...")
 
-        self.progress_bar.setValue(0)
         self.progress_bar.setRange(0, 0)
-
-        self.progress_label.setText(
-            "Connecting to Gmail..."
-        )
-
-        self.status_label.setText(
-            "Starting email scan..."
-        )
+        self.progress_label.setText("Connecting to Gmail...")
+        self.status_label.setText("Starting email scan...")
 
         self.worker = ScanWorker(max_results=50)
 
-        self.worker.status.connect(
+        self.worker.scan_status.connect(
             self.update_status
         )
 
-        self.worker.progress.connect(
+        self.worker.scan_progress.connect(
             self.update_scan_progress
         )
 
-        self.worker.finished.connect(
+        self.worker.scan_completed.connect(
             self.scan_completed
         )
 
-        self.worker.error.connect(
+        self.worker.scan_error.connect(
             self.scan_failed
         )
 
-        self.worker.finished.connect(
-            lambda _: self.reset_scan_controls()
+        self.worker.scan_cancelled.connect(
+            self.scan_was_cancelled
         )
 
-        self.worker.error.connect(
-            lambda _: self.reset_scan_controls()
+        self.worker.finished.connect(
+            self.reset_scan_controls
         )
 
         self.worker.start()
@@ -566,12 +546,10 @@ class PheasantDashboard(QMainWindow):
         self.cancel_button.setEnabled(False)
 
         self.status_label.setText(
-            "Cancellation requested. Finishing current operation..."
+            "Cancellation requested. Waiting for the current batch..."
         )
 
-        self.progress_label.setText(
-            "Cancelling scan..."
-        )
+        self.progress_label.setText("Cancelling scan...")
 
         self.worker.cancel()
 
@@ -584,24 +562,15 @@ class PheasantDashboard(QMainWindow):
 
         self.progress_bar.setRange(0, 100)
 
-    # ======================================================
-    # PROGRESS
-    # ======================================================
-
     def update_status(self, message):
 
         self.status_label.setText(message)
         self.progress_label.setText(message)
 
-    def update_scan_progress(
-        self,
-        current,
-        total,
-        subject
-    ):
+    def update_scan_progress(self, current, total, subject):
 
         percentage = int(
-            (current / total) * 100
+            current / total * 100
         ) if total else 0
 
         self.progress_bar.setRange(0, 100)
@@ -615,9 +584,7 @@ class PheasantDashboard(QMainWindow):
             f"Processing email {current} of {total}"
         )
 
-    # ======================================================
-    # SCAN RESULTS
-    # ======================================================
+    # RESULTS
 
     def scan_completed(self, emails):
 
@@ -645,27 +612,8 @@ class PheasantDashboard(QMainWindow):
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
 
-        if message == "Scan cancelled." or message.startswith(
-            "Scan cancelled."
-        ):
-
-            self.progress_label.setText(
-                "Scan cancelled."
-            )
-
-            self.status_label.setText(
-                "Scan cancelled. No results from this scan were saved."
-            )
-
-            return
-
-        self.progress_label.setText(
-            "Scan failed."
-        )
-
-        self.status_label.setText(
-            "An error occurred during scanning."
-        )
+        self.progress_label.setText("Scan failed.")
+        self.status_label.setText("An error occurred during scanning.")
 
         QMessageBox.critical(
             self,
@@ -673,54 +621,47 @@ class PheasantDashboard(QMainWindow):
             message
         )
 
-    # ======================================================
+    def scan_was_cancelled(self):
+
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+
+        self.progress_label.setText("Scan cancelled.")
+
+        self.status_label.setText(
+            "Scan cancelled. Incomplete results were not saved."
+        )
+
     # SUMMARY
-    # ======================================================
 
     def update_summary(self):
 
         total = len(self.emails)
 
         cleanup = sum(
-            email.get("cleanup", {}).get(
-                "recommendation"
-            ) == "Cleanup Candidate"
+            email.get("cleanup", {}).get("recommendation")
+            == "Cleanup Candidate"
             for email in self.emails
         )
 
         review = sum(
-            email.get("cleanup", {}).get(
-                "recommendation"
-            ) in ["Review", "Manual Review"]
+            email.get("cleanup", {}).get("recommendation")
+            in ["Review", "Manual Review"]
             for email in self.emails
         )
 
         keep = sum(
-            email.get("cleanup", {}).get(
-                "recommendation"
-            ) == "Keep"
+            email.get("cleanup", {}).get("recommendation")
+            == "Keep"
             for email in self.emails
         )
 
-        self.total_card.value_label.setText(
-            str(total)
-        )
+        self.total_card.value_label.setText(str(total))
+        self.cleanup_card.value_label.setText(str(cleanup))
+        self.review_card.value_label.setText(str(review))
+        self.keep_card.value_label.setText(str(keep))
 
-        self.cleanup_card.value_label.setText(
-            str(cleanup)
-        )
-
-        self.review_card.value_label.setText(
-            str(review)
-        )
-
-        self.keep_card.value_label.setText(
-            str(keep)
-        )
-
-    # ======================================================
-    # EMAIL TABLE
-    # ======================================================
+    # TABLE
 
     def populate_table(self, emails):
 
@@ -737,15 +678,8 @@ class PheasantDashboard(QMainWindow):
                 or "Unknown"
             )
 
-            subject = (
-                email.get("subject")
-                or "(No Subject)"
-            )
-
-            category = email.get(
-                "category",
-                "Uncertain"
-            )
+            subject = email.get("subject") or "(No Subject)"
+            category = email.get("category", "Uncertain")
 
             cleanup = email.get("cleanup", {})
 
@@ -779,22 +713,15 @@ class PheasantDashboard(QMainWindow):
                     email.get("id")
                 )
 
-                self.table.setItem(
-                    row,
-                    column,
-                    item
-                )
+                self.table.setItem(row, column, item)
 
         self.filter_emails()
 
-    # ======================================================
-    # SEARCH AND FILTER
-    # ======================================================
+    # FILTERING
 
     def filter_emails(self):
 
         search = self.search_input.text().lower()
-
         category = self.category_filter.currentText()
 
         for row in range(self.table.rowCount()):
@@ -811,8 +738,7 @@ class PheasantDashboard(QMainWindow):
             email_category = category_item.text()
 
             matches_search = (
-                search in sender
-                or search in subject
+                search in sender or search in subject
             )
 
             matches_category = (
@@ -822,15 +748,10 @@ class PheasantDashboard(QMainWindow):
 
             self.table.setRowHidden(
                 row,
-                not (
-                    matches_search
-                    and matches_category
-                )
+                not (matches_search and matches_category)
             )
 
-    # ======================================================
-    # EMAIL DETAILS
-    # ======================================================
+    # DETAILS
 
     def show_email_details(self):
 
@@ -839,9 +760,7 @@ class PheasantDashboard(QMainWindow):
         if not selected:
             return
 
-        email_id = selected[0].data(
-            Qt.UserRole
-        )
+        email_id = selected[0].data(Qt.UserRole)
 
         email = next(
             (
@@ -855,7 +774,6 @@ class PheasantDashboard(QMainWindow):
             return
 
         cleanup = email.get("cleanup", {})
-
         reasons = cleanup.get("reason", [])
 
         details = (
@@ -871,28 +789,21 @@ class PheasantDashboard(QMainWindow):
 
         self.details.setPlainText(details)
 
-    # ======================================================
-    # WINDOW CLOSE
-    # ======================================================
+    # CLOSE
 
     def closeEvent(self, event):
 
         if self.worker and self.worker.isRunning():
 
             self.worker.cancel()
-
             self.status_label.setText(
-                "Waiting for scan to stop..."
+                "Waiting for the current scan operation to finish..."
             )
 
             self.worker.wait()
 
         event.accept()
 
-
-# ==========================================================
-# APPLICATION ENTRY POINT
-# ==========================================================
 
 def launch_app():
 
