@@ -14,21 +14,22 @@ Current roadmap for Pheasant after restoring the `c11f270` baseline.
 - [ ] Confirm scanning 50 inbox emails completes with the original simple scanner.
 - [ ] Confirm classification and cleanup recommendations appear in the dashboard.
 - [ ] Confirm scan results are saved to SQLite.
+- [x] Display scanned emails oldest first after a scan.
 
 ## 2. Fix Known Rough Edges
 - [ ] Clean `requirements.txt` to minimal direct dependencies when requested.
 - [ ] Add optional config/settings support only if requested.
 - [ ] Improve user-facing error messages for auth/network/API failures without changing scan behavior.
-- [ ] Prevent long close waits if a scan is running.
+- [x] Prevent long close waits if a scan is running.
 - [ ] Ensure cancellation stops promptly between emails.
 
-## 3. Safe Cleanup Feature (Future Work)
-- [ ] Add an explicit review workflow with checkbox selection.
-- [ ] Add confirmation before any cleanup action.
-- [ ] Move only approved `Cleanup Candidate` emails to Gmail Trash.
-- [ ] Add session undo (untrash) and show per-item results.
+## 3. Safe Cleanup Feature
+- [ ] Add checkbox multi-select for batch cleanup.
+- [x] Add confirmation before any cleanup action.
+- [x] Move only approved `Cleanup Candidate` emails to Gmail Trash.
+- [x] Add session undo (untrash) and show per-item results.
 - [ ] Persist cleanup decisions so re-scans respect user choices.
-- [ ] Never permanently delete emails.
+- [x] Never permanently delete emails.
 
 ## 4. Quality
 - [ ] Add `pytest` tests for scanner parsing, classifier, cleanup rules, and DB round-trips.

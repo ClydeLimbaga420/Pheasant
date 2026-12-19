@@ -21,12 +21,13 @@ Guidance for coding agents working in this repository.
 - `core/email_scanner.py` - simple sequential inbox scan: list references, fetch each email, parse headers/body.
 - `core/email_classifier.py` - conservative keyword/label-based categories.
 - `core/cleanup_engine.py` - age/label/category policy -> `Keep` / `Review` / `Manual Review` / `Cleanup Candidate`.
+- `core/cleanup_actions.py` - Gmail Trash/undo helpers for explicit cleanup actions.
 - `database/db.py` - SQLite storage (`database/pheasant.db`): `scans`, `emails`, `scan_emails`.
 - `READMe.md` - user-facing overview and roadmap.
 - `TASKS.md` - current work plan.
 
 ## Current Limitations
-- No delete/trash/undo action exists in this baseline; only recommendations.
+- Trash/undo is available only for selected `Cleanup Candidate` emails; no permanent delete exists.
 - No `config/` module or `.env` config exists in this baseline.
 - No `requirements-dev.txt`, no external skills, no test suite.
 - `requirements.txt` is a broad environment dump and should be cleaned only when explicitly requested.

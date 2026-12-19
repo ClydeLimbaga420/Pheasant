@@ -18,14 +18,26 @@ from PySide6.QtWidgets import (
     QTextEdit,
     QMessageBox,
     QAbstractItemView,
-    QProgressBar
+    QProgressBar,
+    QScrollArea
 )
 
 from core.gmail_client import connect_gmail
 from core.email_scanner import scan_emails
 from core.email_classifier import classify_emails
 from core.cleanup_engine import evaluate_emails
+from core.cleanup_actions import trash_messages, untrash_messages
 from database.db import initialize_database, save_scan_results
+
+
+def sort_emails_oldest_first(emails):
+    def age_key(email):
+        age = email.get("cleanup", {}).get("age_days")
+        if isinstance(age, int):
+            return age
+        return -1
+
+    return sorted(emails, key=age_key, reverse=True)
 
 
 class ScanWorker(QThread):
@@ -126,29 +138,84 @@ class ScanWorker(QThread):
             self.scan_error.emit(str(error))
 
 
+class CleanupWorker(QThread):
+
+    cleanup_completed = Signal(dict)
+    cleanup_error = Signal(str)
+    cleanup_status = Signal(str)
+
+    def __init__(self, action, message_ids):
+        super().__init__()
+        self.action = action
+        self.message_ids = list(message_ids)
+
+    def run(self):
+        try:
+            self.cleanup_status.emit("Connecting to Gmail...")
+
+            service = connect_gmail()
+
+            if self.action == "trash":
+                self.cleanup_status.emit("Moving email to Trash...")
+                result = trash_messages(service, self.message_ids)
+            elif self.action == "untrash":
+                self.cleanup_status.emit("Restoring email from Trash...")
+                result = untrash_messages(service, self.message_ids)
+            else:
+                raise ValueError(f"Unknown cleanup action: {self.action}")
+
+            result["action"] = self.action
+            self.cleanup_completed.emit(result)
+
+        except Exception as error:
+            self.cleanup_error.emit(str(error))
+
+
 class PheasantDashboard(QMainWindow):
 
     def __init__(self):
         super().__init__()
 
         self.setWindowTitle("Pheasant AI")
-        self.resize(1300, 850)
-        self.setMinimumSize(950, 650)
+        self.setMinimumSize(820, 520)
+
+        screen = QApplication.primaryScreen()
+        if screen:
+            available = screen.availableGeometry()
+            width = min(1300, max(820, available.width() - 60))
+            height = min(850, max(520, available.height() - 60))
+            self.resize(width, height)
+        else:
+            self.resize(1300, 850)
 
         self.emails = []
         self.worker = None
+        self.cleanup_worker = None
+        self.last_trashed_ids = []
 
         self.setup_ui()
         self.apply_styles()
 
     def setup_ui(self):
 
+        scroll_area = QScrollArea()
+        scroll_area.setObjectName("mainScrollArea")
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarAlwaysOff
+        )
+        scroll_area.setVerticalScrollBarPolicy(
+            Qt.ScrollBarAsNeeded
+        )
+        self.setCentralWidget(scroll_area)
+
         central = QWidget()
-        self.setCentralWidget(central)
+        central.setObjectName("mainContent")
+        scroll_area.setWidget(central)
 
         main_layout = QVBoxLayout(central)
-        main_layout.setContentsMargins(28, 24, 28, 24)
-        main_layout.setSpacing(18)
+        main_layout.setContentsMargins(28, 20, 28, 20)
+        main_layout.setSpacing(14)
 
         # HEADER
 
@@ -162,6 +229,7 @@ class PheasantDashboard(QMainWindow):
             "Intelligent email management and cleanup"
         )
         subtitle.setObjectName("subtitle")
+        subtitle.setWordWrap(True)
 
         title_area.addWidget(title)
         title_area.addWidget(subtitle)
@@ -221,6 +289,7 @@ class PheasantDashboard(QMainWindow):
 
         self.progress_label = QLabel("Ready to scan")
         self.progress_label.setObjectName("progressLabel")
+        self.progress_label.setWordWrap(True)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
@@ -235,7 +304,7 @@ class PheasantDashboard(QMainWindow):
 
         section_header = QHBoxLayout()
 
-        section_title = QLabel("Inbox Analysis")
+        section_title = QLabel("Inbox Analysis (Oldest First)")
         section_title.setObjectName("sectionTitle")
 
         section_header.addWidget(section_title)
@@ -281,8 +350,22 @@ class PheasantDashboard(QMainWindow):
             "Age"
         ])
 
-        self.table.horizontalHeader().setSectionResizeMode(
-            QHeaderView.Stretch
+        table_header = self.table.horizontalHeader()
+        table_header.setMinimumSectionSize(90)
+        table_header.setSectionResizeMode(
+            0, QHeaderView.ResizeToContents
+        )
+        table_header.setSectionResizeMode(
+            1, QHeaderView.Stretch
+        )
+        table_header.setSectionResizeMode(
+            2, QHeaderView.ResizeToContents
+        )
+        table_header.setSectionResizeMode(
+            3, QHeaderView.ResizeToContents
+        )
+        table_header.setSectionResizeMode(
+            4, QHeaderView.ResizeToContents
         )
 
         self.table.setSelectionBehavior(
@@ -299,12 +382,34 @@ class PheasantDashboard(QMainWindow):
 
         self.table.verticalHeader().setVisible(False)
         self.table.setAlternatingRowColors(True)
+        self.table.setMinimumHeight(200)
 
         self.table.itemSelectionChanged.connect(
             self.show_email_details
         )
 
         main_layout.addWidget(self.table, 1)
+
+        cleanup_actions = QHBoxLayout()
+
+        self.trash_button = QPushButton("Move Selected to Trash")
+        self.trash_button.setObjectName("dangerButton")
+        self.trash_button.setEnabled(False)
+        self.trash_button.clicked.connect(
+            self.trash_selected_email
+        )
+
+        self.undo_button = QPushButton("Undo Last Trash")
+        self.undo_button.setEnabled(False)
+        self.undo_button.clicked.connect(
+            self.undo_last_trash
+        )
+
+        cleanup_actions.addStretch()
+        cleanup_actions.addWidget(self.undo_button)
+        cleanup_actions.addWidget(self.trash_button)
+
+        main_layout.addLayout(cleanup_actions)
 
         # DETAILS
 
@@ -318,7 +423,8 @@ class PheasantDashboard(QMainWindow):
 
         self.details = QTextEdit()
         self.details.setReadOnly(True)
-        self.details.setMaximumHeight(150)
+        self.details.setMinimumHeight(80)
+        self.details.setMaximumHeight(120)
 
         self.details.setPlaceholderText(
             "Select an email to view its details."
@@ -333,6 +439,7 @@ class PheasantDashboard(QMainWindow):
 
         self.status_label = QLabel("Ready.")
         self.status_label.setObjectName("statusLabel")
+        self.status_label.setWordWrap(True)
 
         main_layout.addWidget(self.status_label)
 
@@ -364,6 +471,33 @@ class PheasantDashboard(QMainWindow):
                 color: #E8EAF0;
                 font-family: Segoe UI;
                 font-size: 10pt;
+            }
+
+            QScrollArea#mainScrollArea {
+                background-color: #111318;
+                border: none;
+            }
+
+            QScrollBar:vertical {
+                background-color: #111318;
+                width: 10px;
+                margin: 0;
+            }
+
+            QScrollBar::handle:vertical {
+                background-color: #343A49;
+                border-radius: 5px;
+                min-height: 30px;
+            }
+
+            QScrollBar::add-line:vertical,
+            QScrollBar::sub-line:vertical {
+                height: 0;
+            }
+
+            QScrollBar::add-page:vertical,
+            QScrollBar::sub-page:vertical {
+                background-color: transparent;
             }
 
             QLabel#title {
@@ -467,7 +601,8 @@ class PheasantDashboard(QMainWindow):
             QHeaderView::section {
                 background-color: #242936;
                 color: #AEB4C2;
-                padding: 12px;
+                padding: 8px;
+                min-height: 24px;
                 border: none;
                 font-weight: bold;
             }
@@ -499,11 +634,16 @@ class PheasantDashboard(QMainWindow):
 
     def start_scan(self):
 
-        if self.worker and self.worker.isRunning():
+        if (
+            (self.worker and self.worker.isRunning())
+            or (self.cleanup_worker and self.cleanup_worker.isRunning())
+        ):
             return
 
         self.scan_button.setEnabled(False)
         self.cancel_button.setEnabled(True)
+        self.trash_button.setEnabled(False)
+        self.undo_button.setEnabled(False)
         self.scan_button.setText("Scanning...")
 
         self.progress_bar.setRange(0, 0)
@@ -557,6 +697,8 @@ class PheasantDashboard(QMainWindow):
 
         self.scan_button.setEnabled(True)
         self.cancel_button.setEnabled(False)
+        self.trash_button.setEnabled(bool(self.emails))
+        self.undo_button.setEnabled(bool(self.last_trashed_ids))
 
         self.scan_button.setText("Scan Inbox")
 
@@ -588,10 +730,11 @@ class PheasantDashboard(QMainWindow):
 
     def scan_completed(self, emails):
 
-        self.emails = emails
+        self.emails = sort_emails_oldest_first(emails)
 
         self.update_summary()
         self.populate_table(self.emails)
+        self.trash_button.setEnabled(bool(self.emails))
 
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(100)
@@ -602,7 +745,7 @@ class PheasantDashboard(QMainWindow):
 
         self.status_label.setText(
             f"Scan completed. {len(emails)} emails analyzed. "
-            "Nothing was modified or deleted."
+            "Oldest emails shown first. Nothing was modified or deleted."
         )
 
         self.details.clear()
@@ -707,6 +850,10 @@ class PheasantDashboard(QMainWindow):
             for column, value in enumerate(values):
 
                 item = QTableWidgetItem(str(value))
+                item.setTextAlignment(
+                    Qt.AlignVCenter | Qt.AlignLeft
+                )
+                item.setToolTip(str(value))
 
                 item.setData(
                     Qt.UserRole,
@@ -714,6 +861,8 @@ class PheasantDashboard(QMainWindow):
                 )
 
                 self.table.setItem(row, column, item)
+
+            self.table.setRowHeight(row, 30)
 
         self.filter_emails()
 
@@ -789,18 +938,241 @@ class PheasantDashboard(QMainWindow):
 
         self.details.setPlainText(details)
 
+    def get_selected_email(self):
+
+        selected = self.table.selectedItems()
+
+        if not selected:
+            return None
+
+        email_id = selected[0].data(Qt.UserRole)
+
+        return next(
+            (
+                item for item in self.emails
+                if item.get("id") == email_id
+            ),
+            None
+        )
+
+    def trash_selected_email(self):
+
+        if (
+            (self.worker and self.worker.isRunning())
+            or (self.cleanup_worker and self.cleanup_worker.isRunning())
+        ):
+            return
+
+        email = self.get_selected_email()
+
+        if not email:
+            QMessageBox.information(
+                self,
+                "Pheasant",
+                "Select an email first."
+            )
+            return
+
+        email_id = email.get("id")
+
+        if not email_id:
+            return
+
+        recommendation = email.get(
+            "cleanup",
+            {}
+        ).get("recommendation", "Keep")
+
+        if recommendation != "Cleanup Candidate":
+            QMessageBox.warning(
+                self,
+                "Pheasant Safety Check",
+                "Only emails marked as Cleanup Candidate "
+                "can be moved to Trash."
+            )
+            return
+
+        sender = (
+            email.get("sender_name")
+            or email.get("sender_email")
+            or "Unknown"
+        )
+        subject = email.get("subject") or "(No Subject)"
+
+        confirm = QMessageBox.question(
+            self,
+            "Confirm Move to Trash",
+            "Move this email to Gmail Trash?\n\n"
+            f"From: {sender}\n"
+            f"Subject: {subject}\n\n"
+            "This is reversible. Pheasant does not permanently "
+            "delete emails.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No
+        )
+
+        if confirm != QMessageBox.Yes:
+            return
+
+        self.start_cleanup_action("trash", [email_id])
+
+    def undo_last_trash(self):
+
+        if (
+            (self.worker and self.worker.isRunning())
+            or (self.cleanup_worker and self.cleanup_worker.isRunning())
+        ):
+            return
+
+        if not self.last_trashed_ids:
+            return
+
+        confirm = QMessageBox.question(
+            self,
+            "Confirm Undo",
+            f"Restore {len(self.last_trashed_ids)} email(s) "
+            "from Gmail Trash?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No
+        )
+
+        if confirm != QMessageBox.Yes:
+            return
+
+        self.start_cleanup_action(
+            "untrash",
+            list(self.last_trashed_ids)
+        )
+
+    def start_cleanup_action(self, action, message_ids):
+
+        self.scan_button.setEnabled(False)
+        self.cancel_button.setEnabled(False)
+        self.trash_button.setEnabled(False)
+        self.undo_button.setEnabled(False)
+
+        self.progress_bar.setRange(0, 0)
+        self.progress_label.setText("Starting cleanup action...")
+        self.status_label.setText("Starting cleanup action...")
+
+        self.cleanup_worker = CleanupWorker(action, message_ids)
+
+        self.cleanup_worker.cleanup_status.connect(
+            self.update_status
+        )
+
+        self.cleanup_worker.cleanup_completed.connect(
+            self.cleanup_completed
+        )
+
+        self.cleanup_worker.cleanup_error.connect(
+            self.cleanup_failed
+        )
+
+        self.cleanup_worker.finished.connect(
+            self.reset_cleanup_controls
+        )
+
+        self.cleanup_worker.start()
+
+    def reset_cleanup_controls(self):
+
+        self.scan_button.setEnabled(True)
+        self.cancel_button.setEnabled(False)
+        self.trash_button.setEnabled(bool(self.emails))
+        self.undo_button.setEnabled(bool(self.last_trashed_ids))
+
+        self.progress_bar.setRange(0, 100)
+
+    def cleanup_completed(self, result):
+
+        action = result.get("action")
+        trashed = result.get("trashed", [])
+        restored = result.get("restored", [])
+        failed = result.get("failed", [])
+
+        if action == "trash":
+
+            if trashed:
+                trashed_set = set(trashed)
+
+                self.emails = [
+                    email for email in self.emails
+                    if email.get("id") not in trashed_set
+                ]
+
+                self.last_trashed_ids = trashed
+                self.update_summary()
+                self.populate_table(self.emails)
+                self.details.clear()
+
+            message = f"Moved {len(trashed)} email(s) to Trash."
+
+        else:
+
+            if restored:
+                restored_set = set(restored)
+
+                self.last_trashed_ids = [
+                    message_id for message_id in self.last_trashed_ids
+                    if message_id not in restored_set
+                ]
+
+            message = (
+                f"Restored {len(restored)} email(s) from Trash. "
+                "Rescan to refresh the list."
+            )
+
+        if failed:
+            message += f" {len(failed)} failed."
+
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(
+            100 if not failed else 0
+        )
+        self.progress_label.setText("Cleanup action finished.")
+        self.status_label.setText(message)
+
+        if failed:
+            details = "\n".join(
+                f"- {item.get('id')}: {item.get('error')}"
+                for item in failed[:10]
+            )
+            QMessageBox.warning(
+                self,
+                "Pheasant Cleanup",
+                message + "\n\n" + details
+            )
+        else:
+            QMessageBox.information(
+                self,
+                "Pheasant Cleanup",
+                message
+            )
+
+    def cleanup_failed(self, message):
+
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_label.setText("Cleanup action failed.")
+        self.status_label.setText("Cleanup action failed.")
+
+        QMessageBox.critical(
+            self,
+            "Pheasant Error",
+            message
+        )
+
     # CLOSE
 
     def closeEvent(self, event):
 
         if self.worker and self.worker.isRunning():
-
             self.worker.cancel()
-            self.status_label.setText(
-                "Waiting for the current scan operation to finish..."
-            )
+            self.worker.wait(2000)
 
-            self.worker.wait()
+        if self.cleanup_worker and self.cleanup_worker.isRunning():
+            self.cleanup_worker.wait(2000)
 
         event.accept()
 

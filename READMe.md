@@ -38,15 +38,17 @@ Emails are analyzed first, and deletion recommendations are presented for review
 
 ### Smart Cleanup
 - Review AI-generated recommendations.
-- Select emails for cleanup.
-- Move approved messages to Gmail Trash.
+- Emails are displayed oldest first.
+- Select a Cleanup Candidate email and move it to Gmail Trash after confirmation.
+- Undo the last Trash action from the current session.
 - Maintain a history of cleanup activities.
 
 ### Security
 - Official Gmail API integration.
 - Google OAuth 2.0 authentication.
-- Read-only access during initial development.
+- Gmail modify scope used only for explicit Trash/undo actions.
 - User approval before deletion.
+- No permanent deletion; Trash actions are reversible.
 - Local storage of application data.
 
 ---
@@ -82,7 +84,8 @@ Pheasant/
 │   ├── gmail_client.py
 │   ├── email_scanner.py
 │   ├── email_classifier.py
-│   └── cleanup_engine.py
+│   ├── cleanup_engine.py
+│   └── cleanup_actions.py
 │
 ├── config/
 │   └── settings.py
@@ -162,13 +165,13 @@ Never share your OAuth credentials or authentication tokens.
 - [x] Google Cloud project creation
 - [x] Gmail API configuration
 - [x] OAuth credentials creation
-- [ ] Gmail authentication implementation
-- [ ] Email scanning engine
-- [ ] Email content extraction
-- [ ] AI email classification
-- [ ] Smart cleanup recommendations
-- [ ] PySide6 dashboard
-- [ ] Email deletion and recovery workflow
+- [x] Gmail authentication implementation
+- [x] Email scanning engine
+- [x] Email content extraction
+- [x] AI email classification
+- [x] Smart cleanup recommendations
+- [x] PySide6 dashboard
+- [x] Email deletion and recovery workflow
 - [ ] Automated inbox scanning
 - [ ] Application packaging
 
