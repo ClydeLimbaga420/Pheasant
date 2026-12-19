@@ -1,0 +1,49 @@
+# AGENTS.md
+
+Guidance for coding agents working in this repository.
+
+## Project
+- Pheasant is a PySide6 desktop app that scans a Gmail inbox, classifies emails, and recommends safe cleanup actions.
+- Restored baseline: commit `c11f270` (`improve api control`).
+- Entry point: `main.py` -> `ui.dashboard.launch_app()`.
+- Core flow: `core.gmail_client.connect_gmail()` -> `core.email_scanner.scan_emails()` -> `core.email_classifier.classify_emails()` -> `core.cleanup_engine.evaluate_emails()` -> `database.db.save_scan_results()`.
+
+## Commands
+- Install deps: `python -m pip install -r requirements.txt`
+- Run app: `python main.py`
+- Quick syntax check: `python -m py_compile main.py core/gmail_client.py core/email_scanner.py core/email_classifier.py core/cleanup_engine.py database/db.py ui/dashboard.py`
+- No test/lint/typecheck suite is configured yet. If one is added, document it here.
+
+## Current Repo Map
+- `main.py` - application entry point.
+- `ui/dashboard.py` - PySide6 UI, `ScanWorker` thread, scan controls, table, filters, details.
+- `core/gmail_client.py` - Google OAuth desktop flow and Gmail API service (`gmail.modify` scope).
+- `core/email_scanner.py` - simple sequential inbox scan: list references, fetch each email, parse headers/body.
+- `core/email_classifier.py` - conservative keyword/label-based categories.
+- `core/cleanup_engine.py` - age/label/category policy -> `Keep` / `Review` / `Manual Review` / `Cleanup Candidate`.
+- `database/db.py` - SQLite storage (`database/pheasant.db`): `scans`, `emails`, `scan_emails`.
+- `READMe.md` - user-facing overview and roadmap.
+- `TASKS.md` - current work plan.
+
+## Current Limitations
+- No delete/trash/undo action exists in this baseline; only recommendations.
+- No `config/` module or `.env` config exists in this baseline.
+- No `requirements-dev.txt`, no external skills, no test suite.
+- `requirements.txt` is a broad environment dump and should be cleaned only when explicitly requested.
+
+## Safety & Privacy
+- Never commit or print secrets: `credentials.json`, `token.json`, `.env`, `database/*.db`.
+- Never auto-delete or auto-move emails. Deletion actions must be explicit, user-confirmed, and reversible.
+- Do not widen Gmail OAuth scopes without strong justification and a README update.
+- Treat classification as heuristic. When uncertain, prefer `Keep`, `Review`, or `Manual Review`.
+- Do not upload email content to external services or telemetry.
+- Keep email data and tokens local.
+
+## Conventions
+- Python, 4-space indentation, small focused modules under `core/` and `ui/`.
+- Keep long work in `QThread`; communicate with the UI via Qt signals.
+- Prefer pure, testable functions in `core/`.
+- Preserve clear user-facing status messages and the `[PHEASANT]` / `[PHEASANT DB]` console log style.
+- Make minimal changes. Do not add unrelated modules or complexity.
+- Do not add code comments unless asked.
+- Update `READMe.md` and `TASKS.md` when behavior or roadmap changes.

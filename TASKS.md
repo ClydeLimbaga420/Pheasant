@@ -1,0 +1,42 @@
+# TASKS.md
+
+Current roadmap for Pheasant after restoring the `c11f270` baseline.
+
+## 0. Baseline Restore
+- [x] Restore repository to `c11f270` (`improve api control`).
+- [x] Remove files added after that commit.
+- [x] Re-add `AGENTS.md` and `TASKS.md`.
+- [x] Verify Python files compile.
+
+## 1. Stabilize Current App
+- [ ] Verify a normal `python main.py` run on the restored baseline.
+- [ ] Confirm first OAuth works with the existing `credentials.json`.
+- [ ] Confirm scanning 50 inbox emails completes with the original simple scanner.
+- [ ] Confirm classification and cleanup recommendations appear in the dashboard.
+- [ ] Confirm scan results are saved to SQLite.
+
+## 2. Fix Known Rough Edges
+- [ ] Clean `requirements.txt` to minimal direct dependencies when requested.
+- [ ] Add optional config/settings support only if requested.
+- [ ] Improve user-facing error messages for auth/network/API failures without changing scan behavior.
+- [ ] Prevent long close waits if a scan is running.
+- [ ] Ensure cancellation stops promptly between emails.
+
+## 3. Safe Cleanup Feature (Future Work)
+- [ ] Add an explicit review workflow with checkbox selection.
+- [ ] Add confirmation before any cleanup action.
+- [ ] Move only approved `Cleanup Candidate` emails to Gmail Trash.
+- [ ] Add session undo (untrash) and show per-item results.
+- [ ] Persist cleanup decisions so re-scans respect user choices.
+- [ ] Never permanently delete emails.
+
+## 4. Quality
+- [ ] Add `pytest` tests for scanner parsing, classifier, cleanup rules, and DB round-trips.
+- [ ] Add lint/typecheck tooling and document commands.
+- [ ] Keep docs aligned after every feature change.
+
+## Definition of Done
+- Behave at least as fast and reliably as the `c11f270` baseline.
+- No email is deleted or moved without explicit user confirmation.
+- Secrets and email content stay local.
+- Changes are minimal and do not break scanning, categorization, or SQLite history.
