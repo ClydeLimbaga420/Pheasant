@@ -31,14 +31,15 @@ Emails are analyzed first, and deletion recommendations are presented for review
 - Identify duplicate messages.
 
 ### AI Classification
-- Classify emails based on relevance and importance.
-- Identify potentially unnecessary messages.
+- Classify emails locally using heuristic scoring (keywords, sender patterns, Gmail labels, and bulk-mail signals).
+- Identify promotional, newsletter, social, and potentially unnecessary messages.
 - Explain why an email is recommended for removal.
 - Distinguish important messages from ordinary inbox clutter.
 
 ### Smart Cleanup
 - Review AI-generated recommendations.
 - The oldest inbox emails are scanned and displayed first.
+- Old low-value promotions/newsletters (and old social notifications) can be marked as Cleanup Candidates.
 - Select a Cleanup Candidate email and move it to Gmail Trash after confirmation.
 - Undo the last Trash action from the current session.
 - Maintain a history of cleanup activities.

@@ -20,7 +20,6 @@ REVIEW_CATEGORIES = {
 PROTECTED_LABELS = {
     "STARRED",
     "IMPORTANT",
-    "UNREAD",
     "SENT",
     "DRAFT",
     "CHAT",
@@ -28,7 +27,7 @@ PROTECTED_LABELS = {
 }
 
 # Minimum age before an email can become a cleanup candidate.
-CLEANUP_AGE_DAYS = 30
+CLEANUP_AGE_DAYS = 14
 
 
 def get_email_age(date_string):
@@ -59,12 +58,9 @@ def evaluate_email(email):
 
     category = email.get("category", "Uncertain")
     labels = set(email.get("labels", []))
-
     age = get_email_age(email.get("date", ""))
 
-    # Protect emails with sensitive or important Gmail labels.
     protected_labels = labels.intersection(PROTECTED_LABELS)
-
     if protected_labels:
         return {
             "recommendation": "Keep",
@@ -75,7 +71,6 @@ def evaluate_email(email):
             "age_days": age
         }
 
-    # Protect all important-category messages.
     if category == "Important":
         return {
             "recommendation": "Keep",
@@ -85,7 +80,6 @@ def evaluate_email(email):
             "age_days": age
         }
 
-    # Suspicious messages must never be automatically cleaned.
     if category == "Potential Spam":
         return {
             "recommendation": "Manual Review",
@@ -96,7 +90,6 @@ def evaluate_email(email):
             "age_days": age
         }
 
-    # Messages with unknown dates require manual review.
     if age is None:
         return {
             "recommendation": "Manual Review",
@@ -106,18 +99,20 @@ def evaluate_email(email):
             "age_days": None
         }
 
-    # Promotions and newsletters.
-    if category in AUTO_CLEANUP_CATEGORIES:
+    is_unread = "UNREAD" in labels
 
+    if category in AUTO_CLEANUP_CATEGORIES:
         if age >= CLEANUP_AGE_DAYS:
+            reasons = [
+                f"Old {category.lower()} email.",
+                f"Received {age} days ago.",
+                "Eligible for cleanup under the current cleanup policy."
+            ]
+            if is_unread:
+                reasons.append("Still unread, but looks low-value.")
             return {
                 "recommendation": "Cleanup Candidate",
-                "reason": [
-                    f"Old {category.lower()} email.",
-                    f"Received {age} days ago.",
-                    "Eligible for cleanup under the "
-                    "current cleanup policy."
-                ],
+                "reason": reasons,
                 "age_days": age
             }
 
@@ -130,28 +125,35 @@ def evaluate_email(email):
             "age_days": age
         }
 
-    # Social notifications are not automatically deleted.
     if category == "Social":
+        if age >= 30:
+            return {
+                "recommendation": "Cleanup Candidate",
+                "reason": [
+                    "Old social notification.",
+                    f"Received {age} days ago.",
+                    "Eligible for cleanup if you no longer need it."
+                ],
+                "age_days": age
+            }
         return {
             "recommendation": "Review",
             "reason": [
-                "Social notification requires review "
-                "before cleanup."
+                "Social notification requires review before cleanup.",
+                f"Only {age} days old."
             ],
             "age_days": age
         }
 
-    # Other uncertain messages are protected.
     if category in REVIEW_CATEGORIES:
         return {
-            "recommendation": "Keep",
+            "recommendation": "Review",
             "reason": [
-                "Category is not approved for automatic cleanup."
+                "Category is uncertain; review before cleanup."
             ],
             "age_days": age
         }
 
-    # Default protection.
     return {
         "recommendation": "Keep",
         "reason": [

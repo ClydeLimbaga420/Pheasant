@@ -29,7 +29,10 @@ KEYWORDS = {
         "verify your account immediately",
         "suspended account",
         "wire transfer",
-        "bitcoin investment"
+        "bitcoin investment",
+        "act now",
+        "final warning",
+        "congratulations you won"
     ],
 
     "Important": [
@@ -82,7 +85,11 @@ KEYWORDS = {
         "payment confirmation",
         "two-factor",
         "2fa",
-        "confirm your email"
+        "confirm your email",
+        "reset your password",
+        "your receipt",
+        "payment due",
+        "due date"
     ],
 
     "Newsletters": [
@@ -99,7 +106,15 @@ KEYWORDS = {
         "this week in",
         "your weekly",
         "daily briefing",
-        "morning briefing"
+        "morning briefing",
+        "daily digest",
+        "weekly update",
+        "monthly update",
+        "curated",
+        "roundup",
+        "in case you missed",
+        "what's new",
+        "whats new"
     ],
 
     "Social": [
@@ -119,7 +134,10 @@ KEYWORDS = {
         "shared a post",
         "replied to your",
         "people you may know",
-        "is now following"
+        "is now following",
+        "new connection",
+        "sent you a message",
+        "posted a new"
     ],
 
     "Promotions": [
@@ -143,7 +161,26 @@ KEYWORDS = {
         "limited time",
         "free shipping",
         "percent off",
-        "% off"
+        "% off",
+        "off your",
+        "special promotion",
+        "promotional",
+        "earn rewards",
+        "cashback",
+        "gift card",
+        "new arrivals",
+        "shop the",
+        "order now",
+        "book now",
+        "join now",
+        "sign up now",
+        "get started",
+        "upgrade now",
+        "only today",
+        "ends soon",
+        "hurry",
+        "best deals",
+        "lowest price"
     ]
 }
 
@@ -177,7 +214,35 @@ PROMO_SENDER_TERMS = [
     "news@",
     "updates@",
     "hello@",
-    "info@"
+    "info@",
+    "mail@",
+    "email@",
+    "notify@",
+    "notification@",
+    "notifications@",
+    "digest@",
+    "campaign@"
+]
+
+LOW_VALUE_DOMAINS = [
+    "facebookmail.com",
+    "linkedin.com",
+    "quora.com",
+    "pinterest.com",
+    "medium.com",
+    "spotify.com",
+    "netflix.com",
+    "youtube.com",
+    "twitter.com",
+    "x.com",
+    "tiktok.com",
+    "shopee",
+    "lazada",
+    "aliexpress",
+    "temu",
+    "shein",
+    "grab.com",
+    "foodpanda"
 ]
 
 
@@ -198,6 +263,29 @@ def sender_matches(sender, terms):
     return any(term in sender for term in terms)
 
 
+def count_keyword_hits(text, keywords):
+    hits = 0
+    for keyword in keywords:
+        pattern = r"(?<!\w)" + re.escape(keyword.lower()) + r"(?!\w)"
+        if re.search(pattern, text):
+            hits += 1
+    return hits
+
+
+def get_sender_domain(sender):
+    sender = str(sender or "").lower().strip()
+    if "@" not in sender:
+        return ""
+    return sender.rsplit("@", 1)[-1].strip(" >")
+
+
+def has_low_value_domain(sender):
+    domain = get_sender_domain(sender)
+    if not domain:
+        return False
+    return any(term in domain for term in LOW_VALUE_DOMAINS)
+
+
 def is_bulk_message(content, sender):
     sender = str(sender or "").lower()
     bulk_signals = [
@@ -209,7 +297,11 @@ def is_bulk_message(content, sender):
         "mailing list",
         "you are receiving this",
         "you received this",
-        "opt out"
+        "opt out",
+        "update your preferences",
+        "subscription preferences",
+        "no longer wish to receive",
+        "manage your subscriptions"
     ]
 
     if any(signal in content for signal in bulk_signals):
@@ -221,8 +313,62 @@ def is_bulk_message(content, sender):
     return False
 
 
+def score_email_signals(email, content, sender):
+    labels = set(email.get("labels", []))
+    promo_hits = count_keyword_hits(content, KEYWORDS["Promotions"])
+    newsletter_hits = count_keyword_hits(content, KEYWORDS["Newsletters"])
+    social_hits = count_keyword_hits(content, KEYWORDS["Social"])
+    update_hits = count_keyword_hits(content, KEYWORDS["Updates"])
+    important_hits = count_keyword_hits(content, KEYWORDS["Important"])
+    spam_hits = count_keyword_hits(content, KEYWORDS["Potential Spam"])
+
+    promo_score = promo_hits * 2
+    newsletter_score = newsletter_hits * 2
+    social_score = social_hits * 2
+
+    if "CATEGORY_PROMOTIONS" in labels:
+        promo_score += 3
+    if "CATEGORY_UPDATES" in labels and update_hits > 0:
+        promo_score -= 1
+    if "CATEGORY_FORUMS" in labels:
+        newsletter_score += 2
+    if "CATEGORY_SOCIAL" in labels:
+        social_score += 3
+    if "UNREAD" in labels and promo_hits == 0 and newsletter_hits == 0:
+        promo_score -= 1
+
+    if is_bulk_message(content, sender):
+        promo_score += 2
+        newsletter_score += 1
+    if has_low_value_domain(sender):
+        promo_score += 2
+        newsletter_score += 1
+    if sender_matches(sender, PROMO_SENDER_TERMS):
+        promo_score += 1
+
+    subject = str(email.get("subject", "")).lower()
+    if re.search(r"\b\d{1,2}%\s*off\b", subject) or "%" in subject and "off" in subject:
+        promo_score += 2
+    if "unsubscribe" in content and promo_hits > 0:
+        promo_score += 1
+    if "unsubscribe" in content and newsletter_hits > 0:
+        newsletter_score += 1
+
+    return {
+        "promo": promo_score,
+        "newsletter": newsletter_score,
+        "social": social_score,
+        "updates": update_hits,
+        "important": important_hits,
+        "spam": spam_hits,
+        "bulk": is_bulk_message(content, sender),
+        "low_value_domain": has_low_value_domain(sender),
+        "labels": labels
+    }
+
+
 def classify_email(email):
-    """Classify an email using conservative keyword rules."""
+    """Classify an email using conservative rules plus lightweight scoring."""
 
     subject = str(email.get("subject", "")).lower()
     sender = str(email.get("sender_email", "")).lower()
@@ -238,7 +384,8 @@ def classify_email(email):
         body
     ])
 
-    labels = set(email.get("labels", []))
+    signals = score_email_signals(email, content, sender)
+    labels = signals["labels"]
 
     # Gmail's own personal-category label is a useful
     # additional protection signal.
@@ -247,47 +394,39 @@ def classify_email(email):
 
     # Never classify obvious transactional or security
     # messages as promotional cleanup candidates.
-    if contains_keyword(content, KEYWORDS["Updates"]):
-        return "Updates"
+    if signals["updates"] > 0 or "CATEGORY_UPDATES" in labels:
+        if signals["important"] == 0 and signals["promo"] < 4 and signals["newsletter"] < 4:
+            return "Updates"
 
     # Protect likely school, employment, and personal messages.
-    if contains_keyword(content, KEYWORDS["Important"]):
-        return "Important"
-
-    if sender_matches(sender, IMPORTANT_SENDER_TERMS):
+    if signals["important"] > 0 or sender_matches(sender, IMPORTANT_SENDER_TERMS):
         return "Important"
 
     # Suspicious messages are not automatically cleaned.
-    if contains_keyword(content, KEYWORDS["Potential Spam"]):
+    if signals["spam"] > 0:
         return "Potential Spam"
 
-    # Trust Gmail category labels when no important/safety
-    # signal was found.
+    # Strong category labels can be trusted when no safety signal won.
     if "CATEGORY_SOCIAL" in labels:
         return "Social"
     if "CATEGORY_PROMOTIONS" in labels:
         return "Promotions"
-    if "CATEGORY_UPDATES" in labels:
-        return "Updates"
     if "CATEGORY_FORUMS" in labels:
         return "Newsletters"
 
-    # Newsletter signals.
-    if contains_keyword(content, KEYWORDS["Newsletters"]):
+    # Score-based decisions catch obvious marketing/newsletters
+    # that don't use the old exact phrases.
+    if signals["promo"] >= 3 and signals["promo"] >= signals["newsletter"]:
+        return "Promotions"
+    if signals["newsletter"] >= 3 and signals["newsletter"] > signals["promo"]:
         return "Newsletters"
-
-    # Social notifications.
-    if contains_keyword(content, KEYWORDS["Social"]):
+    if signals["social"] >= 2:
         return "Social"
 
-    # Promotional messages.
-    if contains_keyword(content, KEYWORDS["Promotions"]):
-        return "Promotions"
-
-    # Bulk automated mail is usually low-value; treat as
-    # newsletter/promo-like rather than "Important".
-    if is_bulk_message(content, sender):
-        if "offer" in content or "sale" in content or "deal" in content:
+    # Bulk automated mail is usually low-value; classify it
+    # as promo/newsletter instead of leaving it uncertain.
+    if signals["bulk"] or signals["low_value_domain"]:
+        if signals["promo"] >= signals["newsletter"]:
             return "Promotions"
         return "Newsletters"
 
