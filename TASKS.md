@@ -15,6 +15,7 @@ Current roadmap for Pheasant after restoring the `c11f270` baseline.
 - [ ] Confirm classification and cleanup recommendations appear in the dashboard.
 - [ ] Confirm scan results are saved to SQLite.
 - [x] Display scanned emails oldest first after a scan.
+- [x] Scan the oldest inbox emails first.
 
 ## 2. Fix Known Rough Edges
 - [ ] Clean `requirements.txt` to minimal direct dependencies when requested.

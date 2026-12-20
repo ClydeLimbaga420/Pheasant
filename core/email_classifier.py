@@ -22,7 +22,14 @@ KEYWORDS = {
         "send your password",
         "share your password",
         "guaranteed earnings",
-        "you have been selected"
+        "you have been selected",
+        "you have won",
+        "lottery winner",
+        "urgent response needed",
+        "verify your account immediately",
+        "suspended account",
+        "wire transfer",
+        "bitcoin investment"
     ],
 
     "Important": [
@@ -40,13 +47,17 @@ KEYWORDS = {
         "application",
         "interview",
         "project",
-        "work",
         "employment",
         "job offer",
         "contract",
         "personal message",
         "family",
-        "appointment"
+        "appointment",
+        "medical",
+        "hospital",
+        "doctor",
+        "tax",
+        "legal notice"
     ],
 
     "Updates": [
@@ -65,7 +76,13 @@ KEYWORDS = {
         "login alert",
         "account activity",
         "subscription renewal",
-        "purchase confirmation"
+        "purchase confirmation",
+        "shipping confirmation",
+        "your order",
+        "payment confirmation",
+        "two-factor",
+        "2fa",
+        "confirm your email"
     ],
 
     "Newsletters": [
@@ -75,7 +92,14 @@ KEYWORDS = {
         "weekly roundup",
         "monthly roundup",
         "mailing list",
-        "edition of our newsletter"
+        "edition of our newsletter",
+        "top stories",
+        "editors picks",
+        "editor's picks",
+        "this week in",
+        "your weekly",
+        "daily briefing",
+        "morning briefing"
     ],
 
     "Social": [
@@ -91,7 +115,11 @@ KEYWORDS = {
         "new follower",
         "liked your post",
         "commented on your post",
-        "tagged you"
+        "tagged you",
+        "shared a post",
+        "replied to your",
+        "people you may know",
+        "is now following"
     ],
 
     "Promotions": [
@@ -107,7 +135,15 @@ KEYWORDS = {
         "flash sale",
         "save up to",
         "seasonal offer",
-        "clearance sale"
+        "clearance sale",
+        "last chance",
+        "don't miss",
+        "dont miss",
+        "deal of the day",
+        "limited time",
+        "free shipping",
+        "percent off",
+        "% off"
     ]
 }
 
@@ -120,7 +156,28 @@ IMPORTANT_SENDER_TERMS = [
     "government",
     "gov.ph",
     "hospital",
-    "clinic"
+    "clinic",
+    "registrar",
+    "hr@",
+    "billing@",
+    "support@"
+]
+
+PROMO_SENDER_TERMS = [
+    "noreply",
+    "no-reply",
+    "donotreply",
+    "do-not-reply",
+    "newsletter",
+    "marketing",
+    "promo",
+    "promotions",
+    "deals",
+    "offers",
+    "news@",
+    "updates@",
+    "hello@",
+    "info@"
 ]
 
 
@@ -132,6 +189,34 @@ def contains_keyword(text, keywords):
 
         if re.search(pattern, text):
             return True
+
+    return False
+
+
+def sender_matches(sender, terms):
+    sender = str(sender or "").lower()
+    return any(term in sender for term in terms)
+
+
+def is_bulk_message(content, sender):
+    sender = str(sender or "").lower()
+    bulk_signals = [
+        "unsubscribe",
+        "manage preferences",
+        "email preferences",
+        "view in browser",
+        "view this email in your browser",
+        "mailing list",
+        "you are receiving this",
+        "you received this",
+        "opt out"
+    ]
+
+    if any(signal in content for signal in bulk_signals):
+        return True
+
+    if sender_matches(sender, PROMO_SENDER_TERMS):
+        return True
 
     return False
 
@@ -153,7 +238,7 @@ def classify_email(email):
         body
     ])
 
-    labels = email.get("labels", [])
+    labels = set(email.get("labels", []))
 
     # Gmail's own personal-category label is a useful
     # additional protection signal.
@@ -169,12 +254,23 @@ def classify_email(email):
     if contains_keyword(content, KEYWORDS["Important"]):
         return "Important"
 
-    if any(term in sender for term in IMPORTANT_SENDER_TERMS):
+    if sender_matches(sender, IMPORTANT_SENDER_TERMS):
         return "Important"
 
     # Suspicious messages are not automatically cleaned.
     if contains_keyword(content, KEYWORDS["Potential Spam"]):
         return "Potential Spam"
+
+    # Trust Gmail category labels when no important/safety
+    # signal was found.
+    if "CATEGORY_SOCIAL" in labels:
+        return "Social"
+    if "CATEGORY_PROMOTIONS" in labels:
+        return "Promotions"
+    if "CATEGORY_UPDATES" in labels:
+        return "Updates"
+    if "CATEGORY_FORUMS" in labels:
+        return "Newsletters"
 
     # Newsletter signals.
     if contains_keyword(content, KEYWORDS["Newsletters"]):
@@ -187,6 +283,13 @@ def classify_email(email):
     # Promotional messages.
     if contains_keyword(content, KEYWORDS["Promotions"]):
         return "Promotions"
+
+    # Bulk automated mail is usually low-value; treat as
+    # newsletter/promo-like rather than "Important".
+    if is_bulk_message(content, sender):
+        if "offer" in content or "sale" in content or "deal" in content:
+            return "Promotions"
+        return "Newsletters"
 
     return "Uncertain"
 

@@ -38,7 +38,7 @@ Emails are analyzed first, and deletion recommendations are presented for review
 
 ### Smart Cleanup
 - Review AI-generated recommendations.
-- Emails are displayed oldest first.
+- The oldest inbox emails are scanned and displayed first.
 - Select a Cleanup Candidate email and move it to Gmail Trash after confirmation.
 - Undo the last Trash action from the current session.
 - Maintain a history of cleanup activities.

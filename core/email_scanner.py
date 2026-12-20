@@ -132,7 +132,7 @@ def parse_email(email_data):
 
 
 def get_message_references(service, max_results, should_cancel=None):
-    """Retrieve Gmail message IDs using pagination."""
+    """Retrieve Gmail message IDs, oldest first."""
 
     message_references = []
     page_token = None
@@ -142,21 +142,10 @@ def get_message_references(service, max_results, should_cancel=None):
         if should_cancel and should_cancel():
             break
 
-        remaining = (
-            max_results - len(message_references)
-            if max_results is not None
-            else 500
-        )
-
-        if remaining <= 0:
-            break
-
-        page_size = min(500, remaining)
-
         response = service.users().messages().list(
             userId="me",
             labelIds=["INBOX"],
-            maxResults=page_size,
+            maxResults=500,
             pageToken=page_token
         ).execute()
 
@@ -173,6 +162,12 @@ def get_message_references(service, max_results, should_cancel=None):
 
         if not page_token:
             break
+
+    # Gmail lists newest first, so the tail holds the oldest messages.
+    if max_results is not None:
+        message_references = message_references[-max_results:]
+
+    message_references.reverse()
 
     return message_references
 
@@ -314,8 +309,9 @@ def scan_emails(
     Retrieve inbox emails with smaller batches and retries.
 
     max_results:
-        Maximum number of inbox emails to retrieve.
-        Use None to scan the entire inbox.
+        Maximum number of inbox emails to retrieve,
+        starting from the oldest. Use None to scan
+        the entire inbox.
 
     progress_callback:
         Called as progress_callback(current, total, subject).

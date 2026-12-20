@@ -333,8 +333,22 @@ class PheasantDashboard(QMainWindow):
             self.filter_emails
         )
 
+        self.recommendation_filter = QComboBox()
+        self.recommendation_filter.addItems([
+            "All Recommendations",
+            "Cleanup Candidate",
+            "Review",
+            "Manual Review",
+            "Keep"
+        ])
+
+        self.recommendation_filter.currentTextChanged.connect(
+            self.filter_emails
+        )
+
         section_header.addWidget(self.search_input)
         section_header.addWidget(self.category_filter)
+        section_header.addWidget(self.recommendation_filter)
 
         main_layout.addLayout(section_header)
 
@@ -872,19 +886,27 @@ class PheasantDashboard(QMainWindow):
 
         search = self.search_input.text().lower()
         category = self.category_filter.currentText()
+        recommendation = self.recommendation_filter.currentText()
 
         for row in range(self.table.rowCount()):
 
             sender_item = self.table.item(row, 0)
             subject_item = self.table.item(row, 1)
             category_item = self.table.item(row, 2)
+            recommendation_item = self.table.item(row, 3)
 
-            if not sender_item or not subject_item or not category_item:
+            if (
+                not sender_item
+                or not subject_item
+                or not category_item
+                or not recommendation_item
+            ):
                 continue
 
             sender = sender_item.text().lower()
             subject = subject_item.text().lower()
             email_category = category_item.text()
+            email_recommendation = recommendation_item.text()
 
             matches_search = (
                 search in sender or search in subject
@@ -895,9 +917,18 @@ class PheasantDashboard(QMainWindow):
                 or category == email_category
             )
 
+            matches_recommendation = (
+                recommendation == "All Recommendations"
+                or recommendation == email_recommendation
+            )
+
             self.table.setRowHidden(
                 row,
-                not (matches_search and matches_category)
+                not (
+                    matches_search
+                    and matches_category
+                    and matches_recommendation
+                )
             )
 
     # DETAILS
