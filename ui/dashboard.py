@@ -387,7 +387,7 @@ class PheasantDashboard(QMainWindow):
         )
 
         self.table.setSelectionMode(
-            QAbstractItemView.SingleSelection
+            QAbstractItemView.ExtendedSelection
         )
 
         self.table.setEditTriggers(
@@ -406,6 +406,18 @@ class PheasantDashboard(QMainWindow):
 
         cleanup_actions = QHBoxLayout()
 
+        self.select_candidates_button = QPushButton(
+            "Select All Cleanup Candidates"
+        )
+        self.select_candidates_button.clicked.connect(
+            self.select_all_cleanup_candidates
+        )
+
+        self.clear_selection_button = QPushButton("Clear Selection")
+        self.clear_selection_button.clicked.connect(
+            self.clear_table_selection
+        )
+
         self.trash_button = QPushButton("Move Selected to Trash")
         self.trash_button.setObjectName("dangerButton")
         self.trash_button.setEnabled(False)
@@ -419,6 +431,8 @@ class PheasantDashboard(QMainWindow):
             self.undo_last_trash
         )
 
+        cleanup_actions.addWidget(self.select_candidates_button)
+        cleanup_actions.addWidget(self.clear_selection_button)
         cleanup_actions.addStretch()
         cleanup_actions.addWidget(self.undo_button)
         cleanup_actions.addWidget(self.trash_button)
@@ -658,6 +672,8 @@ class PheasantDashboard(QMainWindow):
         self.cancel_button.setEnabled(True)
         self.trash_button.setEnabled(False)
         self.undo_button.setEnabled(False)
+        self.select_candidates_button.setEnabled(False)
+        self.clear_selection_button.setEnabled(False)
         self.scan_button.setText("Scanning...")
 
         self.progress_bar.setRange(0, 0)
@@ -713,6 +729,8 @@ class PheasantDashboard(QMainWindow):
         self.cancel_button.setEnabled(False)
         self.trash_button.setEnabled(bool(self.emails))
         self.undo_button.setEnabled(bool(self.last_trashed_ids))
+        self.select_candidates_button.setEnabled(True)
+        self.clear_selection_button.setEnabled(True)
 
         self.scan_button.setText("Scan Inbox")
 
@@ -986,6 +1004,67 @@ class PheasantDashboard(QMainWindow):
             None
         )
 
+    def get_selected_emails(self):
+
+        selected_rows = self.table.selectionModel().selectedRows()
+        selected = []
+        seen = set()
+
+        for index in selected_rows:
+            item = self.table.item(index.row(), 0)
+            if not item:
+                continue
+
+            email_id = item.data(Qt.UserRole)
+            if not email_id or email_id in seen:
+                continue
+
+            email = next(
+                (entry for entry in self.emails if entry.get("id") == email_id),
+                None
+            )
+
+            if email:
+                seen.add(email_id)
+                selected.append(email)
+
+        return selected
+
+    def select_all_cleanup_candidates(self):
+
+        self.table.clearSelection()
+        first = None
+        count = 0
+
+        for row in range(self.table.rowCount()):
+            if self.table.isRowHidden(row):
+                continue
+
+            item = self.table.item(row, 3)
+            if not item or item.text() != "Cleanup Candidate":
+                continue
+
+            for col in range(self.table.columnCount()):
+                cell = self.table.item(row, col)
+                if cell:
+                    cell.setSelected(True)
+
+            count += 1
+            if first is None:
+                first = row
+
+        if first is not None:
+            self.table.scrollToItem(self.table.item(first, 0))
+            self.status_label.setText(
+                f"Selected {count} cleanup candidate(s)."
+            )
+        else:
+            self.status_label.setText("No visible cleanup candidates to select.")
+
+    def clear_table_selection(self):
+        self.table.clearSelection()
+        self.status_label.setText("Selection cleared.")
+
     def trash_selected_email(self):
 
         if (
@@ -994,50 +1073,48 @@ class PheasantDashboard(QMainWindow):
         ):
             return
 
-        email = self.get_selected_email()
+        selected = self.get_selected_emails()
 
-        if not email:
+        if not selected:
             QMessageBox.information(
                 self,
                 "Pheasant",
-                "Select an email first."
+                "Select one or more emails first."
             )
             return
 
-        email_id = email.get("id")
+        invalid = [
+            email for email in selected
+            if email.get("cleanup", {}).get("recommendation", "Keep")
+            != "Cleanup Candidate"
+        ]
 
-        if not email_id:
-            return
-
-        recommendation = email.get(
-            "cleanup",
-            {}
-        ).get("recommendation", "Keep")
-
-        if recommendation != "Cleanup Candidate":
+        if invalid:
             QMessageBox.warning(
                 self,
                 "Pheasant Safety Check",
-                "Only emails marked as Cleanup Candidate "
-                "can be moved to Trash."
+                "Only emails marked as Cleanup Candidate can be moved to Trash.\n"
+                f"{len(invalid)} selected email(s) are not Cleanup Candidates."
             )
             return
 
-        sender = (
-            email.get("sender_name")
-            or email.get("sender_email")
-            or "Unknown"
+        message_ids = [email.get("id") for email in selected if email.get("id")]
+        if not message_ids:
+            return
+
+        preview = "\n".join(
+            "- " + (email.get("subject") or "(No Subject)")
+            for email in selected[:5]
         )
-        subject = email.get("subject") or "(No Subject)"
+        if len(selected) > 5:
+            preview += f"\n- ...and {len(selected) - 5} more"
 
         confirm = QMessageBox.question(
             self,
             "Confirm Move to Trash",
-            "Move this email to Gmail Trash?\n\n"
-            f"From: {sender}\n"
-            f"Subject: {subject}\n\n"
-            "This is reversible. Pheasant does not permanently "
-            "delete emails.",
+            f"Move {len(message_ids)} selected email(s) to Gmail Trash?\n\n"
+            f"{preview}\n\n"
+            "This is reversible. Pheasant does not permanently delete emails.",
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No
         )
@@ -1045,7 +1122,7 @@ class PheasantDashboard(QMainWindow):
         if confirm != QMessageBox.Yes:
             return
 
-        self.start_cleanup_action("trash", [email_id])
+        self.start_cleanup_action("trash", message_ids)
 
     def undo_last_trash(self):
 
@@ -1081,6 +1158,8 @@ class PheasantDashboard(QMainWindow):
         self.cancel_button.setEnabled(False)
         self.trash_button.setEnabled(False)
         self.undo_button.setEnabled(False)
+        self.select_candidates_button.setEnabled(False)
+        self.clear_selection_button.setEnabled(False)
 
         self.progress_bar.setRange(0, 0)
         self.progress_label.setText("Starting cleanup action...")
@@ -1112,6 +1191,8 @@ class PheasantDashboard(QMainWindow):
         self.cancel_button.setEnabled(False)
         self.trash_button.setEnabled(bool(self.emails))
         self.undo_button.setEnabled(bool(self.last_trashed_ids))
+        self.select_candidates_button.setEnabled(True)
+        self.clear_selection_button.setEnabled(True)
 
         self.progress_bar.setRange(0, 100)
 
