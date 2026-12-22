@@ -11,7 +11,7 @@ Guidance for coding agents working in this repository.
 ## Commands
 - Install deps: `python -m pip install -r requirements.txt`
 - Run app: `python main.py`
-- Quick syntax check: `python -m py_compile main.py core/gmail_client.py core/email_scanner.py core/email_classifier.py core/cleanup_engine.py database/db.py ui/dashboard.py`
+- Quick syntax check: `python -m py_compile main.py core/gmail_client.py core/email_scanner.py core/email_classifier.py core/cloud_classifier.py core/cleanup_engine.py database/db.py ui/dashboard.py`
 - No test/lint/typecheck suite is configured yet. If one is added, document it here.
 
 ## Current Repo Map
@@ -19,7 +19,9 @@ Guidance for coding agents working in this repository.
 - `ui/dashboard.py` - PySide6 UI, `ScanWorker` thread, scan controls, table, filters, details.
 - `core/gmail_client.py` - Google OAuth desktop flow and Gmail API service (`gmail.modify` scope).
 - `core/email_scanner.py` - simple sequential inbox scan: list references, fetch each email, parse headers/body.
-- `core/email_classifier.py` - conservative keyword/label-based categories.
+- `core/email_classifier.py` - conservative keyword/label-based categories plus Claude classification with heuristic fallback.
+- `core/cloud_classifier.py` - Anthropic Claude batched classification and response parsing.
+- `.env.example` - template for `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`.
 - `core/cleanup_engine.py` - age/label/category policy -> `Keep` / `Review` / `Manual Review` / `Cleanup Candidate`.
 - `core/cleanup_actions.py` - Gmail Trash/undo helpers for explicit cleanup actions.
 - `database/db.py` - SQLite storage (`database/pheasant.db`): `scans`, `emails`, `scan_emails`.
@@ -28,7 +30,7 @@ Guidance for coding agents working in this repository.
 
 ## Current Limitations
 - Trash/undo is available only for selected `Cleanup Candidate` emails; no permanent delete exists.
-- No `config/` module or `.env` config exists in this baseline.
+- No `config/` module; optional `.env` config via `.env.example` for Anthropic (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`).
 - No `requirements-dev.txt`, no external skills, no test suite.
 - `requirements.txt` is a broad environment dump and should be cleaned only when explicitly requested.
 
@@ -37,8 +39,8 @@ Guidance for coding agents working in this repository.
 - Never auto-delete or auto-move emails. Deletion actions must be explicit, user-confirmed, and reversible.
 - Do not widen Gmail OAuth scopes without strong justification and a README update.
 - Treat classification as heuristic. When uncertain, prefer `Keep`, `Review`, or `Manual Review`.
-- Do not upload email content to external services or telemetry.
-- Keep email data and tokens local.
+- Email metadata and truncated body text are sent only to Anthropic when `ANTHROPIC_API_KEY` is configured; no other external services or telemetry.
+- Keep tokens, API keys, and local email storage private.
 
 ## Conventions
 - Python, 4-space indentation, small focused modules under `core/` and `ui/`.

@@ -38,8 +38,15 @@ Current roadmap for Pheasant after restoring the `c11f270` baseline.
 - [ ] Add lint/typecheck tooling and document commands.
 - [ ] Keep docs aligned after every feature change.
 
+## 5. Cloud AI Classification
+- [x] Use Anthropic Claude as the cloud AI provider with batched, validated JSON classification.
+- [x] Configure `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` through `.env` (see `.env.example`).
+- [x] Fall back to local heuristic classification when unconfigured or on API errors.
+- [x] Show the active classifier and AI reason in email details.
+- [x] Document cloud data transfer and the local-only opt-out in `READMe.md`.
+
 ## Definition of Done
 - Behave at least as fast and reliably as the `c11f270` baseline.
 - No email is deleted or moved without explicit user confirmation.
-- Secrets and email content stay local.
+- Secrets stay local; email content is sent only to Anthropic when explicitly configured.
 - Changes are minimal and do not break scanning, categorization, or SQLite history.

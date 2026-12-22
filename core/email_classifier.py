@@ -1,6 +1,11 @@
 
 import re
 
+from core.cloud_classifier import (
+    classify_with_claude,
+    get_api_key
+)
+
 
 CATEGORIES = {
     "Important": [],
@@ -387,9 +392,8 @@ def classify_email(email):
     signals = score_email_signals(email, content, sender)
     labels = signals["labels"]
 
-    # Gmail's own personal-category label is a useful
-    # additional protection signal.
-    if "CATEGORY_PERSONAL" in labels:
+    # User-marked or Gmail-marked important mail must be protected.
+    if "STARRED" in labels or "IMPORTANT" in labels or "CATEGORY_PERSONAL" in labels:
         return "Important"
 
     # Never classify obvious transactional or security
@@ -433,15 +437,78 @@ def classify_email(email):
     return "Uncertain"
 
 
-def classify_emails(emails):
-    """Classify all scanned emails."""
+SAFE_HEURISTIC_CATEGORIES = {
+    "Important",
+    "Updates",
+    "Potential Spam"
+}
+
+LOW_VALUE_CATEGORIES = {
+    "Promotions",
+    "Newsletters",
+    "Social"
+}
+
+PROTECTED_LABELS = {
+    "STARRED",
+    "IMPORTANT",
+    "CATEGORY_PERSONAL"
+}
+
+
+def classify_emails(emails, use_cloud=True):
+    """Classify all scanned emails, using Claude when configured."""
 
     results = []
 
     for email in emails:
-        category = classify_email(email)
+        email["category"] = classify_email(email)
+        email["ai_provider"] = "heuristic"
+        results.append(email)
+
+    if not use_cloud or not results or not get_api_key():
+        return results
+
+    try:
+        predictions = classify_with_claude(
+            results,
+            set(CATEGORIES)
+        )
+    except Exception as error:
+        print(
+            f"[PHEASANT] Claude classification failed, "
+            f"using heuristic results: {error}"
+        )
+        return results
+
+    applied = 0
+
+    for index, email in enumerate(results):
+        prediction = predictions.get(str(index))
+
+        if not prediction:
+            continue
+
+        labels = set(email.get("labels", []))
+        if labels.intersection(PROTECTED_LABELS):
+            continue
+
+        category = prediction["category"]
+
+        if (
+            email["category"] in SAFE_HEURISTIC_CATEGORIES
+            and category in LOW_VALUE_CATEGORIES
+        ):
+            continue
 
         email["category"] = category
-        results.append(email)
+        email["ai_provider"] = "anthropic"
+        email["ai_reason"] = prediction["reason"]
+        applied += 1
+
+    print(
+        f"[PHEASANT] Claude classification applied to "
+        f"{applied}/{len(results)} emails."
+    )
 
     return results

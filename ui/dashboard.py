@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from core.gmail_client import connect_gmail
 from core.email_scanner import scan_emails
 from core.email_classifier import classify_emails
+from core.cloud_classifier import get_api_key
 from core.cleanup_engine import evaluate_emails
 from core.cleanup_actions import trash_messages, untrash_messages
 from database.db import initialize_database, save_scan_results
@@ -104,7 +105,9 @@ class ScanWorker(QThread):
                 return
 
             self.scan_status.emit(
-                "Classifying emails..."
+                "Classifying emails with Claude..."
+                if get_api_key()
+                else "Classifying emails..."
             )
 
             emails = classify_emails(emails)
@@ -979,11 +982,16 @@ class PheasantDashboard(QMainWindow):
             f"Subject: {email.get('subject', '(No Subject)')}\n"
             f"Date: {email.get('date', 'Unknown')}\n"
             f"Category: {email.get('category', 'Uncertain')}\n"
+            f"Classifier: {email.get('ai_provider', 'heuristic')}\n"
             f"Recommendation: {cleanup.get('recommendation', 'Keep')}\n"
             f"Age: {cleanup.get('age_days', 'Unknown')} days\n"
-            f"Reason: {' '.join(reasons)}\n\n"
-            f"Preview: {email.get('snippet', '')}"
+            f"Reason: {' '.join(reasons)}\n"
         )
+
+        if email.get("ai_reason"):
+            details += f"AI Reason: {email['ai_reason']}\n"
+
+        details += f"\nPreview: {email.get('snippet', '')}"
 
         self.details.setPlainText(details)
 
