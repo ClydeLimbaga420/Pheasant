@@ -1,12 +1,14 @@
 import sys
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QSettings, QThread, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
+    QGridLayout,
     QLabel,
     QPushButton,
     QLineEdit,
@@ -23,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.gmail_client import connect_gmail
-from core.email_scanner import scan_emails
+from core.email_scanner import scan_emails, format_storage_size
 from core.email_classifier import classify_emails
 from core.cloud_classifier import get_api_key
 from core.cleanup_engine import evaluate_emails
@@ -39,6 +41,337 @@ def sort_emails_oldest_first(emails):
         return -1
 
     return sorted(emails, key=age_key, reverse=True)
+
+
+STORAGE_CATEGORIES = [
+    "Important",
+    "Updates",
+    "Promotions",
+    "Newsletters",
+    "Social",
+    "Potential Spam",
+    "Uncertain"
+]
+
+DARK_PALETTE = {
+    "bg": "#12151C",
+    "surface": "#1C212C",
+    "surface_alt": "#222936",
+    "border": "#2E3645",
+    "text": "#ECEFF5",
+    "muted": "#9AA3B5",
+    "subtle": "#7D8698",
+    "accent": "#7C5CFC",
+    "accent_hover": "#9279FF",
+    "accent_soft": "#342C5C",
+    "danger": "#C05261",
+    "danger_hover": "#D46574",
+    "button": "#2A3140",
+    "button_hover": "#364054",
+    "disabled_bg": "#2B303B",
+    "disabled_text": "#767E8F",
+    "table_alt": "#202633",
+    "categories": {
+        "Important": "#6D9BF1",
+        "Updates": "#4FBF8B",
+        "Promotions": "#E5A23C",
+        "Newsletters": "#A486FF",
+        "Social": "#4CC4D4",
+        "Potential Spam": "#DE6B6B",
+        "Uncertain": "#929BB0"
+    }
+}
+
+LIGHT_PALETTE = {
+    "bg": "#F4F6FA",
+    "surface": "#FFFFFF",
+    "surface_alt": "#EDF0F6",
+    "border": "#DCE2EC",
+    "text": "#1E2430",
+    "muted": "#5C667A",
+    "subtle": "#7C8699",
+    "accent": "#5B45D6",
+    "accent_hover": "#4A36BE",
+    "accent_soft": "#E2DCFA",
+    "danger": "#C43E50",
+    "danger_hover": "#AC3243",
+    "button": "#E9EDF5",
+    "button_hover": "#DBE2EE",
+    "disabled_bg": "#E8EBF1",
+    "disabled_text": "#98A1B0",
+    "table_alt": "#F8F9FC",
+    "categories": {
+        "Important": "#2E62C4",
+        "Updates": "#21835B",
+        "Promotions": "#B8730B",
+        "Newsletters": "#6C4BD6",
+        "Social": "#137C8C",
+        "Potential Spam": "#B93B45",
+        "Uncertain": "#6D778A"
+    }
+}
+
+STYLE_TEMPLATE = """
+    QMainWindow, QWidget {
+        background-color: %(bg)s;
+        color: %(text)s;
+        font-family: "Segoe UI";
+        font-size: 10pt;
+    }
+
+    QScrollArea#mainScrollArea {
+        background-color: %(bg)s;
+        border: none;
+    }
+
+    QScrollBar:vertical {
+        background-color: %(bg)s;
+        width: 10px;
+        margin: 0;
+    }
+
+    QScrollBar::handle:vertical {
+        background-color: %(border)s;
+        border-radius: 5px;
+        min-height: 30px;
+    }
+
+    QScrollBar::add-line:vertical,
+    QScrollBar::sub-line:vertical {
+        height: 0;
+    }
+
+    QScrollBar::add-page:vertical,
+    QScrollBar::sub-page:vertical {
+        background-color: transparent;
+    }
+
+    QLabel#title {
+        font-size: 26pt;
+        font-weight: bold;
+        color: %(text)s;
+    }
+
+    QLabel#subtitle,
+    QLabel#statusLabel {
+        color: %(muted)s;
+    }
+
+    QLabel#sectionTitle {
+        font-size: 14pt;
+        font-weight: bold;
+        color: %(text)s;
+    }
+
+    QFrame#summaryCard,
+    QFrame#storageFrame,
+    QFrame#detailsFrame,
+    QFrame#progressFrame {
+        background-color: %(surface)s;
+        border: 1px solid %(border)s;
+        border-radius: 12px;
+    }
+
+    QWidget#storageBar {
+        background-color: %(surface_alt)s;
+        border-radius: 6px;
+    }
+
+    QLabel#cardTitle,
+    QLabel#storageMeta {
+        color: %(muted)s;
+    }
+
+    QLabel#cardValue {
+        color: %(text)s;
+        font-size: 22pt;
+        font-weight: bold;
+    }
+
+    QLabel#cardValueAccent {
+        color: %(accent)s;
+        font-size: 22pt;
+        font-weight: bold;
+    }
+
+    QLabel#cardValueDanger {
+        color: %(danger)s;
+        font-size: 22pt;
+        font-weight: bold;
+    }
+
+    QLabel#storageValue {
+        color: %(accent)s;
+        font-size: 20pt;
+        font-weight: bold;
+    }
+
+    QLabel#legendLabel {
+        color: %(muted)s;
+        font-size: 9pt;
+    }
+
+    QLabel#progressLabel {
+        color: %(muted)s;
+    }
+
+    QPushButton {
+        background-color: %(button)s;
+        color: %(text)s;
+        border: 1px solid %(border)s;
+        border-radius: 8px;
+        padding: 10px 16px;
+    }
+
+    QPushButton:hover {
+        background-color: %(button_hover)s;
+    }
+
+    QPushButton#primaryButton {
+        background-color: %(accent)s;
+        border: 1px solid %(accent)s;
+        color: #FFFFFF;
+        font-weight: bold;
+    }
+
+    QPushButton#primaryButton:hover {
+        background-color: %(accent_hover)s;
+        border: 1px solid %(accent_hover)s;
+    }
+
+    QPushButton#dangerButton {
+        background-color: %(danger)s;
+        border: 1px solid %(danger)s;
+        color: #FFFFFF;
+        font-weight: bold;
+    }
+
+    QPushButton#dangerButton:hover {
+        background-color: %(danger_hover)s;
+        border: 1px solid %(danger_hover)s;
+    }
+
+    QPushButton#themeButton {
+        color: %(muted)s;
+    }
+
+    QPushButton:disabled {
+        background-color: %(disabled_bg)s;
+        border: 1px solid %(border)s;
+        color: %(disabled_text)s;
+    }
+
+    QLineEdit, QComboBox {
+        background-color: %(surface)s;
+        border: 1px solid %(border)s;
+        border-radius: 8px;
+        padding: 8px 10px;
+        color: %(text)s;
+    }
+
+    QLineEdit:focus, QComboBox:focus {
+        border: 1px solid %(accent)s;
+    }
+
+    QComboBox QAbstractItemView {
+        background-color: %(surface)s;
+        color: %(text)s;
+        selection-background-color: %(accent_soft)s;
+        selection-color: %(text)s;
+        border: 1px solid %(border)s;
+    }
+
+    QTableWidget {
+        background-color: %(surface)s;
+        alternate-background-color: %(table_alt)s;
+        border: 1px solid %(border)s;
+        border-radius: 10px;
+        gridline-color: transparent;
+        selection-background-color: %(accent_soft)s;
+        selection-color: %(text)s;
+    }
+
+    QTableWidget::item {
+        padding: 6px 8px;
+        border: none;
+    }
+
+    QHeaderView::section {
+        background-color: %(surface_alt)s;
+        color: %(muted)s;
+        padding: 10px 8px;
+        min-height: 26px;
+        border: none;
+        border-bottom: 1px solid %(border)s;
+        font-weight: bold;
+    }
+
+    QProgressBar {
+        background-color: %(surface_alt)s;
+        border: 1px solid %(border)s;
+        border-radius: 5px;
+        height: 12px;
+        text-align: center;
+        color: %(text)s;
+    }
+
+    QProgressBar::chunk {
+        background-color: %(accent)s;
+        border-radius: 5px;
+    }
+
+    QTextEdit {
+        background-color: %(surface_alt)s;
+        border: 1px solid %(border)s;
+        border-radius: 8px;
+        padding: 8px;
+        color: %(text)s;
+    }
+"""
+
+
+class StorageBar(QWidget):
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("storageBar")
+        self.setFixedHeight(12)
+
+        self.bar_layout = QHBoxLayout(self)
+        self.bar_layout.setContentsMargins(0, 0, 0, 0)
+        self.bar_layout.setSpacing(2)
+
+        self.segments = {}
+
+        for category in STORAGE_CATEGORIES:
+            segment = QFrame()
+            segment.setObjectName(f"storageSegment_{category}")
+            segment.setVisible(False)
+
+            self.segments[category] = segment
+            self.bar_layout.addWidget(segment)
+
+    def set_values(self, values, colors):
+        total = sum(values.values())
+
+        for category, size in values.items():
+            segment = self.segments.get(category)
+            if not segment:
+                continue
+
+            if total <= 0 or size <= 0:
+                segment.setVisible(False)
+                continue
+
+            color = colors.get(category, "#929BB0")
+            segment.setStyleSheet(
+                f"background-color: {color}; border-radius: 3px;"
+            )
+            segment.setVisible(True)
+            self.bar_layout.setStretch(
+                self.bar_layout.indexOf(segment),
+                max(1, int(round(size / total * 1000)))
+            )
 
 
 class ScanWorker(QThread):
@@ -196,6 +529,11 @@ class PheasantDashboard(QMainWindow):
         self.cleanup_worker = None
         self.last_trashed_ids = []
 
+        self.settings = QSettings("Pheasant", "Pheasant")
+        self.theme = self.settings.value("theme", "dark")
+        if self.theme not in ("dark", "light"):
+            self.theme = "dark"
+
         self.setup_ui()
         self.apply_styles()
 
@@ -217,8 +555,8 @@ class PheasantDashboard(QMainWindow):
         scroll_area.setWidget(central)
 
         main_layout = QVBoxLayout(central)
-        main_layout.setContentsMargins(28, 20, 28, 20)
-        main_layout.setSpacing(14)
+        main_layout.setContentsMargins(30, 24, 30, 24)
+        main_layout.setSpacing(16)
 
         # HEADER
 
@@ -240,6 +578,10 @@ class PheasantDashboard(QMainWindow):
         header.addLayout(title_area)
         header.addStretch()
 
+        self.theme_button = QPushButton("Light Mode")
+        self.theme_button.setObjectName("themeButton")
+        self.theme_button.clicked.connect(self.toggle_theme)
+
         self.scan_button = QPushButton("Scan Inbox")
         self.scan_button.setObjectName("primaryButton")
         self.scan_button.clicked.connect(self.start_scan)
@@ -249,6 +591,7 @@ class PheasantDashboard(QMainWindow):
         self.cancel_button.setEnabled(False)
         self.cancel_button.clicked.connect(self.cancel_scan)
 
+        header.addWidget(self.theme_button)
         header.addWidget(self.scan_button)
         header.addWidget(self.cancel_button)
 
@@ -264,11 +607,11 @@ class PheasantDashboard(QMainWindow):
         )
 
         self.cleanup_card = self.create_card(
-            "Cleanup Candidates", "0"
+            "Cleanup Candidates", "0", "cardValueAccent"
         )
 
         self.review_card = self.create_card(
-            "Needs Review", "0"
+            "Needs Review", "0", "cardValueDanger"
         )
 
         self.keep_card = self.create_card(
@@ -282,13 +625,84 @@ class PheasantDashboard(QMainWindow):
 
         main_layout.addLayout(cards)
 
+        # STORAGE
+
+        storage_frame = QFrame()
+        storage_frame.setObjectName("storageFrame")
+
+        storage_layout = QVBoxLayout(storage_frame)
+        storage_layout.setContentsMargins(16, 12, 16, 12)
+        storage_layout.setSpacing(8)
+
+        storage_header = QHBoxLayout()
+        storage_title = QLabel("Gmail Storage (Scanned Inbox)")
+        storage_title.setObjectName("sectionTitle")
+
+        self.storage_value_label = QLabel("0 B")
+        self.storage_value_label.setObjectName("storageValue")
+
+        self.storage_meta_label = QLabel(
+            "0 scanned messages"
+        )
+        self.storage_meta_label.setObjectName("storageMeta")
+
+        storage_header.addWidget(storage_title)
+        storage_header.addStretch()
+        storage_header.addWidget(self.storage_value_label)
+
+        self.storage_bar = StorageBar()
+
+        self.storage_legend = QGridLayout()
+        self.storage_legend.setContentsMargins(0, 2, 0, 0)
+        self.storage_legend.setHorizontalSpacing(16)
+        self.storage_legend.setVerticalSpacing(4)
+
+        self.legend_labels = {}
+
+        for index, category in enumerate(STORAGE_CATEGORIES):
+            cell = QWidget()
+            cell_layout = QHBoxLayout(cell)
+            cell_layout.setContentsMargins(0, 0, 0, 0)
+            cell_layout.setSpacing(6)
+
+            swatch = QFrame()
+            swatch.setFixedSize(9, 9)
+            swatch.setObjectName(f"legendSwatch_{category}")
+            self.legend_labels[category] = {
+                "swatch": swatch,
+                "label": QLabel(f"{category}: 0 B")
+            }
+            self.legend_labels[category]["label"].setObjectName(
+                "legendLabel"
+            )
+
+            cell_layout.addWidget(swatch)
+            cell_layout.addWidget(
+                self.legend_labels[category]["label"]
+            )
+            cell_layout.addStretch()
+
+            self.storage_legend.addWidget(
+                cell,
+                index // 4,
+                index % 4
+            )
+
+        storage_layout.addLayout(storage_header)
+        storage_layout.addWidget(self.storage_meta_label)
+        storage_layout.addWidget(self.storage_bar)
+        storage_layout.addLayout(self.storage_legend)
+
+        main_layout.addWidget(storage_frame)
+
         # PROGRESS
 
         progress_frame = QFrame()
         progress_frame.setObjectName("progressFrame")
 
         progress_layout = QVBoxLayout(progress_frame)
-        progress_layout.setContentsMargins(14, 10, 14, 10)
+        progress_layout.setContentsMargins(16, 10, 16, 10)
+        progress_layout.setSpacing(8)
 
         self.progress_label = QLabel("Ready to scan")
         self.progress_label.setObjectName("progressLabel")
@@ -448,6 +862,8 @@ class PheasantDashboard(QMainWindow):
         details_frame.setObjectName("detailsFrame")
 
         details_layout = QVBoxLayout(details_frame)
+        details_layout.setContentsMargins(16, 12, 16, 12)
+        details_layout.setSpacing(8)
 
         details_title = QLabel("Email Details")
         details_title.setObjectName("sectionTitle")
@@ -474,18 +890,20 @@ class PheasantDashboard(QMainWindow):
 
         main_layout.addWidget(self.status_label)
 
-    def create_card(self, title, value):
+    def create_card(self, title, value, value_style="cardValue"):
 
         card = QFrame()
         card.setObjectName("summaryCard")
 
         layout = QVBoxLayout(card)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(4)
 
         name = QLabel(title)
         name.setObjectName("cardTitle")
 
         number = QLabel(value)
-        number.setObjectName("cardValue")
+        number.setObjectName(value_style)
 
         layout.addWidget(name)
         layout.addWidget(number)
@@ -494,172 +912,27 @@ class PheasantDashboard(QMainWindow):
 
         return card
 
+    def get_palette(self):
+        return DARK_PALETTE if self.theme == "dark" else LIGHT_PALETTE
+
     def apply_styles(self):
 
-        self.setStyleSheet("""
-            QMainWindow, QWidget {
-                background-color: #111318;
-                color: #E8EAF0;
-                font-family: Segoe UI;
-                font-size: 10pt;
-            }
+        palette = self.get_palette()
+        self.setStyleSheet(STYLE_TEMPLATE % palette)
+        self.theme_button.setText(
+            "Light Mode" if self.theme == "dark" else "Dark Mode"
+        )
 
-            QScrollArea#mainScrollArea {
-                background-color: #111318;
-                border: none;
-            }
+        if hasattr(self, "legend_labels"):
+            self.update_storage_display()
+            self.refresh_table_colors()
 
-            QScrollBar:vertical {
-                background-color: #111318;
-                width: 10px;
-                margin: 0;
-            }
+    def toggle_theme(self):
 
-            QScrollBar::handle:vertical {
-                background-color: #343A49;
-                border-radius: 5px;
-                min-height: 30px;
-            }
+        self.theme = "light" if self.theme == "dark" else "dark"
+        self.settings.setValue("theme", self.theme)
+        self.apply_styles()
 
-            QScrollBar::add-line:vertical,
-            QScrollBar::sub-line:vertical {
-                height: 0;
-            }
-
-            QScrollBar::add-page:vertical,
-            QScrollBar::sub-page:vertical {
-                background-color: transparent;
-            }
-
-            QLabel#title {
-                font-size: 27pt;
-                font-weight: bold;
-                color: #FFFFFF;
-            }
-
-            QLabel#subtitle,
-            QLabel#statusLabel {
-                color: #9298A7;
-            }
-
-            QLabel#sectionTitle {
-                font-size: 15pt;
-                font-weight: bold;
-                color: #FFFFFF;
-            }
-
-            QFrame#summaryCard,
-            QFrame#detailsFrame,
-            QFrame#progressFrame {
-                background-color: #1B1F29;
-                border: 1px solid #2B303C;
-                border-radius: 12px;
-            }
-
-            QLabel#cardTitle {
-                color: #A3A9B7;
-            }
-
-            QLabel#cardValue {
-                color: #FFFFFF;
-                font-size: 23pt;
-                font-weight: bold;
-            }
-
-            QLabel#progressLabel {
-                color: #C4C9D5;
-            }
-
-            QPushButton {
-                background-color: #292F3B;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 11px 18px;
-            }
-
-            QPushButton:hover {
-                background-color: #384253;
-            }
-
-            QPushButton#primaryButton {
-                background-color: #7C5CFC;
-                font-weight: bold;
-            }
-
-            QPushButton#primaryButton:hover {
-                background-color: #9279FF;
-            }
-
-            QPushButton#dangerButton {
-                background-color: #A83C4B;
-                font-weight: bold;
-            }
-
-            QPushButton#dangerButton:hover {
-                background-color: #C44B5B;
-            }
-
-            QPushButton:disabled {
-                background-color: #343743;
-                color: #858A96;
-            }
-
-            QLineEdit, QComboBox {
-                background-color: #1B1F29;
-                border: 1px solid #343A49;
-                border-radius: 7px;
-                padding: 9px;
-                color: white;
-            }
-
-            QComboBox QAbstractItemView {
-                background-color: #1B1F29;
-                color: white;
-                selection-background-color: #493C83;
-            }
-
-            QTableWidget {
-                background-color: #1B1F29;
-                alternate-background-color: #202531;
-                border: 1px solid #2B303C;
-                border-radius: 9px;
-                gridline-color: #2B303C;
-                selection-background-color: #493C83;
-                selection-color: white;
-            }
-
-            QHeaderView::section {
-                background-color: #242936;
-                color: #AEB4C2;
-                padding: 8px;
-                min-height: 24px;
-                border: none;
-                font-weight: bold;
-            }
-
-            QProgressBar {
-                background-color: #292F3B;
-                border: none;
-                border-radius: 5px;
-                height: 12px;
-                text-align: center;
-                color: white;
-            }
-
-            QProgressBar::chunk {
-                background-color: #7C5CFC;
-                border-radius: 5px;
-            }
-
-            QTextEdit {
-                background-color: #151922;
-                border: 1px solid #303644;
-                border-radius: 7px;
-                padding: 8px;
-                color: #DDE1EA;
-            }
-        """)
 
     # SCANNING
 
@@ -839,6 +1112,83 @@ class PheasantDashboard(QMainWindow):
         self.review_card.value_label.setText(str(review))
         self.keep_card.value_label.setText(str(keep))
 
+        self.update_storage_display()
+
+    def update_storage_display(self):
+
+        palette = self.get_palette()
+        colors = palette["categories"]
+        values = {
+            category: 0 for category in STORAGE_CATEGORIES
+        }
+
+        for email in self.emails:
+            category = email.get("category", "Uncertain")
+            if category not in values:
+                category = "Uncertain"
+            values[category] += max(
+                0,
+                int(email.get("size_estimate", 0) or 0)
+            )
+
+        total = sum(values.values())
+
+        self.storage_value_label.setText(
+            format_storage_size(total)
+        )
+        self.storage_meta_label.setText(
+            f"{len(self.emails)} scanned messages • "
+            "estimated from Gmail message sizes"
+        )
+
+        for category in STORAGE_CATEGORIES:
+            entry = self.legend_labels[category]
+            entry["label"].setText(
+                f"{category}: {format_storage_size(values[category])}"
+            )
+            entry["swatch"].setStyleSheet(
+                f"background-color: "
+                f"{colors.get(category, '#929BB0')}; "
+                "border-radius: 2px;"
+            )
+
+        self.storage_bar.set_values(values, colors)
+
+    def refresh_table_colors(self):
+
+        palette = self.get_palette()
+        colors = palette["categories"]
+        recommendation_colors = {
+            "Cleanup Candidate": palette["accent"],
+            "Review": palette["muted"],
+            "Manual Review": palette["danger"],
+            "Keep": colors["Updates"]
+        }
+
+        for row in range(self.table.rowCount()):
+            category_item = self.table.item(row, 2)
+            recommendation_item = self.table.item(row, 3)
+
+            if category_item:
+                category_item.setForeground(
+                    QColor(
+                        colors.get(
+                            category_item.text(),
+                            palette["text"]
+                        )
+                    )
+                )
+
+            if recommendation_item:
+                recommendation_item.setForeground(
+                    QColor(
+                        recommendation_colors.get(
+                            recommendation_item.text(),
+                            palette["text"]
+                        )
+                    )
+                )
+
     # TABLE
 
     def populate_table(self, emails):
@@ -897,8 +1247,9 @@ class PheasantDashboard(QMainWindow):
 
                 self.table.setItem(row, column, item)
 
-            self.table.setRowHeight(row, 30)
+            self.table.setRowHeight(row, 34)
 
+        self.refresh_table_colors()
         self.filter_emails()
 
     # FILTERING

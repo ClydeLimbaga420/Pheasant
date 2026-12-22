@@ -127,8 +127,22 @@ def parse_email(email_data):
         "date": get_header(headers, "Date"),
         "snippet": email_data.get("snippet", ""),
         "body": extract_body(payload),
-        "labels": email_data.get("labelIds", [])
+        "labels": email_data.get("labelIds", []),
+        "size_estimate": email_data.get("sizeEstimate", 0)
     }
+
+
+def format_storage_size(size_bytes):
+    """Format a byte count as a readable storage size."""
+
+    size = max(0, int(size_bytes or 0))
+
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            if unit == "B":
+                return f"{size} B"
+            return f"{size:.1f} {unit}"
+        size /= 1024
 
 
 def get_message_references(service, max_results, should_cancel=None):

@@ -29,6 +29,7 @@ Emails are analyzed first, and deletion recommendations are presented for review
 - Identify promotional and subscription emails.
 - Detect potentially outdated notifications.
 - Identify duplicate messages.
+- Display scanned Gmail storage usage with a per-category breakdown.
 
 ### AI Classification
 - Classify emails through Anthropic Claude (`claude-haiku-5-5` by default) when `ANTHROPIC_API_KEY` is set.
@@ -39,6 +40,7 @@ Emails are analyzed first, and deletion recommendations are presented for review
 - Distinguish important messages from ordinary inbox clutter.
 
 ### Smart Cleanup
+- Switch between flat light and dark themes from the header; your choice is saved locally.
 - Review AI-generated recommendations.
 - The oldest inbox emails are scanned and displayed first.
 - Old low-value promotions/newsletters (and old social notifications) can be marked as Cleanup Candidates.

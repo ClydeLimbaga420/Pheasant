@@ -45,6 +45,12 @@ Current roadmap for Pheasant after restoring the `c11f270` baseline.
 - [x] Show the active classifier and AI reason in email details.
 - [x] Document cloud data transfer and the local-only opt-out in `READMe.md`.
 
+## 6. Gmail Storage and UI Polish
+- [x] Capture Gmail `sizeEstimate` for scanned messages.
+- [x] Display scanned inbox storage with a flat, per-category breakdown bar and legend.
+- [x] Add a light/dark theme toggle persisted with `QSettings` (flat colors only, no gradients).
+- [x] Refine spacing, card hierarchy, button states, and category/recommendation colors.
+
 ## Definition of Done
 - Behave at least as fast and reliably as the `c11f270` baseline.
 - No email is deleted or moved without explicit user confirmation.

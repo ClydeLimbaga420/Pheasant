@@ -16,9 +16,9 @@ Guidance for coding agents working in this repository.
 
 ## Current Repo Map
 - `main.py` - application entry point.
-- `ui/dashboard.py` - PySide6 UI, `ScanWorker` thread, scan controls, table, filters, details.
+- `ui/dashboard.py` - PySide6 UI, `ScanWorker` thread, scan controls, table, filters, details, storage display, flat light/dark toggle.
 - `core/gmail_client.py` - Google OAuth desktop flow and Gmail API service (`gmail.modify` scope).
-- `core/email_scanner.py` - simple sequential inbox scan: list references, fetch each email, parse headers/body.
+- `core/email_scanner.py` - simple sequential inbox scan: list references, fetch each email, parse headers/body/`sizeEstimate`, `format_storage_size()`.
 - `core/email_classifier.py` - conservative keyword/label-based categories plus Claude classification with heuristic fallback.
 - `core/cloud_classifier.py` - Anthropic Claude batched classification and response parsing.
 - `.env.example` - template for `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`.
@@ -47,6 +47,7 @@ Guidance for coding agents working in this repository.
 - Keep long work in `QThread`; communicate with the UI via Qt signals.
 - Prefer pure, testable functions in `core/`.
 - Preserve clear user-facing status messages and the `[PHEASANT]` / `[PHEASANT DB]` console log style.
+- Use flat colors only in the UI (no gradients); keep the light/dark theme toggle working.
 - Make minimal changes. Do not add unrelated modules or complexity.
 - Do not add code comments unless asked.
 - Update `READMe.md` and `TASKS.md` when behavior or roadmap changes.
