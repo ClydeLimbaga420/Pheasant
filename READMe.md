@@ -29,7 +29,7 @@ Emails are analyzed first, and deletion recommendations are presented for review
 - Identify promotional and subscription emails.
 - Detect potentially outdated notifications.
 - Identify duplicate messages.
-- Display scanned Gmail storage usage with a per-category breakdown.
+- Display current Google Account storage condition (used/free of quota) and scanned inbox size with a per-category breakdown.
 
 ### AI Classification
 - Classify emails through Anthropic Claude (`claude-haiku-5-5` by default) when `ANTHROPIC_API_KEY` is set.
@@ -42,6 +42,7 @@ Emails are analyzed first, and deletion recommendations are presented for review
 ### Smart Cleanup
 - Switch between flat light and dark themes from the header; your choice is saved locally.
 - Review AI-generated recommendations.
+- Choose how many oldest inbox emails to fetch: 50, 100, or 150.
 - The oldest inbox emails are scanned and displayed first.
 - Old low-value promotions/newsletters (and old social notifications) can be marked as Cleanup Candidates.
 - Select a Cleanup Candidate email and move it to Gmail Trash after confirmation.
@@ -52,6 +53,7 @@ Emails are analyzed first, and deletion recommendations are presented for review
 - Official Gmail API integration.
 - Google OAuth 2.0 authentication.
 - Gmail modify scope used only for explicit Trash/undo actions.
+- Drive metadata read-only scope used only to display your storage quota; it does not read Drive file contents.
 - User approval before deletion.
 - No permanent deletion; Trash actions are reversible.
 - Local storage of application data.
@@ -65,6 +67,7 @@ Emails are analyzed first, and deletion recommendations are presented for review
 |---|---|
 | Python | Core application |
 | Gmail API | Gmail integration |
+| Google Drive API | Account storage quota |
 | Google OAuth 2.0 | Authentication |
 | PySide6 | Desktop interface |
 | SQLite | Local database |
@@ -92,6 +95,7 @@ Pheasant/
 │   ├── email_scanner.py
 │   ├── email_classifier.py
 │   ├── cloud_classifier.py
+│   ├── storage_client.py
 │   ├── cleanup_engine.py
 │   └── cleanup_actions.py
 │
@@ -136,7 +140,7 @@ pip install -r requirements.txt
 ### 3. Configure Google Cloud
 
 1. Create a Google Cloud project.
-2. Enable the Gmail API.
+2. Enable the Gmail API and the Google Drive API.
 3. Configure Google OAuth.
 4. Create OAuth credentials using Desktop app.
 5. Download the credentials JSON file.
@@ -156,7 +160,7 @@ With a key set, truncated email content is sent to Anthropic for classification.
 python main.py
 ```
 
-Sign in using your Google account when the browser authorization window appears.
+Sign in using your Google account when the browser authorization window appears. If you authorized an earlier version of Pheasant, you will be asked to re-authorize once so the storage quota scope is granted.
 
 ---
 
@@ -187,6 +191,8 @@ Never share your OAuth credentials, Anthropic API key, or authentication tokens.
 - [x] Email content extraction
 - [x] AI email classification
 - [x] Cloud AI classification (Anthropic Claude) with local heuristic fallback
+- [x] Google Account storage quota display
+- [x] Configurable fetch limit (50, 100, 150)
 - [x] Smart cleanup recommendations
 - [x] PySide6 dashboard
 - [x] Email deletion and recovery workflow

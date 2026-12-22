@@ -51,6 +51,11 @@ Current roadmap for Pheasant after restoring the `c11f270` baseline.
 - [x] Add a light/dark theme toggle persisted with `QSettings` (flat colors only, no gradients).
 - [x] Refine spacing, card hierarchy, button states, and category/recommendation colors.
 
+## 7. Account Storage Quota and Fetch Limit
+- [x] Add `drive.metadata.readonly` scope with automatic one-time re-authorization when scopes change.
+- [x] Fetch Google Account storage quota (`about.get`) on a background thread and display used/free space.
+- [x] Add a 50 / 100 / 150 email fetch selector persisted with `QSettings`.
+
 ## Definition of Done
 - Behave at least as fast and reliably as the `c11f270` baseline.
 - No email is deleted or moved without explicit user confirmation.

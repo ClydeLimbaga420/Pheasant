@@ -10,11 +10,12 @@ from googleapiclient.discovery import build
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SCOPES = [
-    "https://www.googleapis.com/auth/gmail.modify"
+    "https://www.googleapis.com/auth/gmail.modify",
+    "https://www.googleapis.com/auth/drive.metadata.readonly"
 ]
 
 
-def connect_gmail():
+def get_credentials():
     credentials = None
 
     token_file = BASE_DIR / "token.json"
@@ -31,18 +32,28 @@ def connect_gmail():
             SCOPES
         )
 
-    if not credentials or not credentials.valid:
+    missing_scopes = bool(
+        credentials
+        and not set(SCOPES).issubset(
+            set(credentials.scopes or [])
+        )
+    )
+
+    if (
+        not credentials
+        or not credentials.valid
+        or missing_scopes
+    ):
 
         if (
             credentials
             and credentials.expired
             and credentials.refresh_token
+            and not missing_scopes
         ):
             credentials.refresh(Request())
 
         else:
-            # Existing read-only authorization cannot grant
-            # the new Gmail modify permission.
             flow = InstalledAppFlow.from_client_secrets_file(
                 str(client_file),
                 SCOPES
@@ -54,6 +65,12 @@ def connect_gmail():
             credentials.to_json(),
             encoding="utf-8"
         )
+
+    return credentials
+
+
+def connect_gmail():
+    credentials = get_credentials()
 
     return build(
         "gmail",

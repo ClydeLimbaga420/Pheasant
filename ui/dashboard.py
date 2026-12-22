@@ -28,6 +28,7 @@ from core.gmail_client import connect_gmail
 from core.email_scanner import scan_emails, format_storage_size
 from core.email_classifier import classify_emails
 from core.cloud_classifier import get_api_key
+from core.storage_client import get_storage_quota
 from core.cleanup_engine import evaluate_emails
 from core.cleanup_actions import trash_messages, untrash_messages
 from database.db import initialize_database, save_scan_results
@@ -164,6 +165,7 @@ STYLE_TEMPLATE = """
     }
 
     QFrame#summaryCard,
+    QFrame#quotaFrame,
     QFrame#storageFrame,
     QFrame#detailsFrame,
     QFrame#progressFrame {
@@ -318,6 +320,18 @@ STYLE_TEMPLATE = """
     QProgressBar::chunk {
         background-color: %(accent)s;
         border-radius: 5px;
+    }
+
+    QProgressBar#quotaBar {
+        height: 10px;
+    }
+
+    QProgressBar#quotaBar::chunk {
+        background-color: %(accent)s;
+    }
+
+    QProgressBar#quotaBar[high="true"]::chunk {
+        background-color: %(danger)s;
     }
 
     QTextEdit {
@@ -507,6 +521,18 @@ class CleanupWorker(QThread):
             self.cleanup_error.emit(str(error))
 
 
+class StorageWorker(QThread):
+
+    quota_loaded = Signal(dict)
+    quota_error = Signal(str)
+
+    def run(self):
+        try:
+            self.quota_loaded.emit(get_storage_quota())
+        except Exception as error:
+            self.quota_error.emit(str(error))
+
+
 class PheasantDashboard(QMainWindow):
 
     def __init__(self):
@@ -527,6 +553,7 @@ class PheasantDashboard(QMainWindow):
         self.emails = []
         self.worker = None
         self.cleanup_worker = None
+        self.storage_worker = None
         self.last_trashed_ids = []
 
         self.settings = QSettings("Pheasant", "Pheasant")
@@ -536,6 +563,7 @@ class PheasantDashboard(QMainWindow):
 
         self.setup_ui()
         self.apply_styles()
+        self.refresh_storage_quota()
 
     def setup_ui(self):
 
@@ -577,6 +605,34 @@ class PheasantDashboard(QMainWindow):
 
         header.addLayout(title_area)
         header.addStretch()
+
+        fetch_label = QLabel("Fetch:")
+        fetch_label.setObjectName("cardTitle")
+
+        self.scan_limit_combo = QComboBox()
+        self.scan_limit_combo.setObjectName("scanLimitCombo")
+        self.scan_limit_combo.setToolTip(
+            "Number of oldest inbox emails to fetch per scan"
+        )
+        for count in (50, 100, 150):
+            self.scan_limit_combo.addItem(f"{count} emails", count)
+
+        saved_limit = self.settings.value("scan_limit", 50)
+        try:
+            saved_limit = int(saved_limit)
+        except (TypeError, ValueError):
+            saved_limit = 50
+
+        saved_index = self.scan_limit_combo.findData(saved_limit)
+        self.scan_limit_combo.setCurrentIndex(
+            saved_index if saved_index >= 0 else 0
+        )
+        self.scan_limit_combo.currentIndexChanged.connect(
+            self.save_scan_limit
+        )
+
+        header.addWidget(fetch_label)
+        header.addWidget(self.scan_limit_combo)
 
         self.theme_button = QPushButton("Light Mode")
         self.theme_button.setObjectName("themeButton")
@@ -624,6 +680,44 @@ class PheasantDashboard(QMainWindow):
         cards.addWidget(self.keep_card)
 
         main_layout.addLayout(cards)
+
+        # ACCOUNT QUOTA
+
+        quota_frame = QFrame()
+        quota_frame.setObjectName("quotaFrame")
+
+        quota_layout = QVBoxLayout(quota_frame)
+        quota_layout.setContentsMargins(16, 12, 16, 12)
+        quota_layout.setSpacing(8)
+
+        quota_header = QHBoxLayout()
+        quota_title = QLabel("Google Account Storage")
+        quota_title.setObjectName("sectionTitle")
+
+        self.quota_value_label = QLabel("Loading...")
+        self.quota_value_label.setObjectName("storageValue")
+
+        quota_header.addWidget(quota_title)
+        quota_header.addStretch()
+        quota_header.addWidget(self.quota_value_label)
+
+        self.quota_bar = QProgressBar()
+        self.quota_bar.setObjectName("quotaBar")
+        self.quota_bar.setRange(0, 100)
+        self.quota_bar.setValue(0)
+        self.quota_bar.setTextVisible(False)
+        self.quota_bar.setFixedHeight(10)
+
+        self.quota_meta_label = QLabel(
+            "Checking storage quota..."
+        )
+        self.quota_meta_label.setObjectName("storageMeta")
+
+        quota_layout.addLayout(quota_header)
+        quota_layout.addWidget(self.quota_bar)
+        quota_layout.addWidget(self.quota_meta_label)
+
+        main_layout.addWidget(quota_frame)
 
         # STORAGE
 
@@ -933,6 +1027,72 @@ class PheasantDashboard(QMainWindow):
         self.settings.setValue("theme", self.theme)
         self.apply_styles()
 
+    def save_scan_limit(self, index):
+        limit = self.scan_limit_combo.itemData(index)
+        if limit:
+            self.settings.setValue("scan_limit", int(limit))
+
+    def refresh_storage_quota(self):
+
+        if self.storage_worker and self.storage_worker.isRunning():
+            return
+
+        self.quota_meta_label.setText("Checking storage quota...")
+        self.storage_worker = StorageWorker()
+        self.storage_worker.quota_loaded.connect(self.quota_loaded)
+        self.storage_worker.quota_error.connect(self.quota_failed)
+        self.storage_worker.start()
+
+    def quota_loaded(self, quota):
+
+        usage = max(0, int(quota.get("usage", 0) or 0))
+        limit = max(0, int(quota.get("limit", 0) or 0))
+        free = quota.get("free")
+
+        self.quota_bar.setProperty("high", False)
+        self.quota_bar.setRange(0, 100)
+
+        if limit > 0:
+            percent = min(100, int(round(usage / limit * 100)))
+            self.quota_bar.setValue(percent)
+            self.quota_bar.setProperty("high", percent >= 85)
+            self.quota_value_label.setText(
+                f"{format_storage_size(usage)} / "
+                f"{format_storage_size(limit)}"
+            )
+            free_text = (
+                format_storage_size(free)
+                if free is not None
+                else "Unknown"
+            )
+            self.quota_meta_label.setText(
+                f"{percent}% used • {free_text} free "
+                "(Gmail, Drive & Photos)"
+            )
+        else:
+            self.quota_bar.setValue(0)
+            self.quota_value_label.setText(
+                format_storage_size(usage)
+            )
+            self.quota_meta_label.setText(
+                "Unlimited storage • Gmail, Drive & Photos"
+            )
+
+        style = self.quota_bar.style()
+        style.unpolish(self.quota_bar)
+        style.polish(self.quota_bar)
+
+    def quota_failed(self, message):
+
+        self.quota_bar.setProperty("high", False)
+        self.quota_bar.setRange(0, 100)
+        self.quota_bar.setValue(0)
+        self.quota_value_label.setText("Unavailable")
+        self.quota_meta_label.setText(
+            "Could not load storage quota. "
+            "Enable the Drive API and sign in again."
+        )
+        print(f"[PHEASANT] Storage quota unavailable: {message}")
 
     # SCANNING
 
@@ -956,7 +1116,8 @@ class PheasantDashboard(QMainWindow):
         self.progress_label.setText("Connecting to Gmail...")
         self.status_label.setText("Starting email scan...")
 
-        self.worker = ScanWorker(max_results=50)
+        max_results = self.scan_limit_combo.currentData() or 50
+        self.worker = ScanWorker(max_results=max_results)
 
         self.worker.scan_status.connect(
             self.update_status
@@ -1057,6 +1218,7 @@ class PheasantDashboard(QMainWindow):
         )
 
         self.details.clear()
+        self.refresh_storage_quota()
 
     def scan_failed(self, message):
 
