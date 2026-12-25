@@ -9,13 +9,17 @@ from googleapiclient.discovery import build
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SCOPES = [
-    "https://www.googleapis.com/auth/gmail.modify",
+GMAIL_SCOPES = [
+    "https://www.googleapis.com/auth/gmail.modify"
+]
+DRIVE_SCOPES = [
     "https://www.googleapis.com/auth/drive.metadata.readonly"
 ]
+SCOPES = GMAIL_SCOPES + DRIVE_SCOPES
 
 
-def get_credentials():
+def get_credentials(scopes=None):
+    scopes = list(scopes or GMAIL_SCOPES)
     credentials = None
 
     token_file = BASE_DIR / "token.json"
@@ -29,12 +33,12 @@ def get_credentials():
     if token_file.exists():
         credentials = Credentials.from_authorized_user_file(
             str(token_file),
-            SCOPES
+            scopes
         )
 
     missing_scopes = bool(
         credentials
-        and not set(SCOPES).issubset(
+        and not set(scopes).issubset(
             set(credentials.scopes or [])
         )
     )
@@ -54,9 +58,15 @@ def get_credentials():
             credentials.refresh(Request())
 
         else:
+            requested_scopes = list(scopes)
+            if credentials and credentials.scopes:
+                for scope in credentials.scopes:
+                    if scope not in requested_scopes:
+                        requested_scopes.append(scope)
+
             flow = InstalledAppFlow.from_client_secrets_file(
                 str(client_file),
-                SCOPES
+                requested_scopes
             )
 
             credentials = flow.run_local_server(port=0)
@@ -70,7 +80,7 @@ def get_credentials():
 
 
 def connect_gmail():
-    credentials = get_credentials()
+    credentials = get_credentials(GMAIL_SCOPES)
 
     return build(
         "gmail",

@@ -1,13 +1,13 @@
 
 from googleapiclient.discovery import build
 
-from core.gmail_client import get_credentials
+from core.gmail_client import DRIVE_SCOPES, get_credentials
 
 
 def get_storage_quota():
     """Return Google Account storage quota usage and limits in bytes."""
 
-    credentials = get_credentials()
+    credentials = get_credentials(DRIVE_SCOPES)
     service = build(
         "drive",
         "v3",

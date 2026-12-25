@@ -156,12 +156,44 @@ def get_message_references(service, max_results, should_cancel=None):
         if should_cancel and should_cancel():
             break
 
-        response = service.users().messages().list(
-            userId="me",
-            labelIds=["INBOX"],
-            maxResults=500,
-            pageToken=page_token
-        ).execute()
+        response = None
+        last_error = None
+
+        for attempt in range(1, MAX_RETRIES + 1):
+            if should_cancel and should_cancel():
+                return []
+            try:
+                response = service.users().messages().list(
+                    userId="me",
+                    labelIds=["INBOX"],
+                    maxResults=500,
+                    pageToken=page_token
+                ).execute()
+                break
+            except Exception as error:
+                last_error = error
+                if not is_retryable_error(error) or attempt >= MAX_RETRIES:
+                    raise
+                delay = min(
+                    INITIAL_RETRY_DELAY * (2 ** (attempt - 1)),
+                    MAX_RETRY_DELAY
+                )
+                print(
+                    f"[PHEASANT] Message list failed, "
+                    f"retrying in {delay}s: {error}"
+                )
+                remaining = delay
+                while remaining > 0:
+                    if should_cancel and should_cancel():
+                        return []
+                    interval = min(0.25, remaining)
+                    time.sleep(interval)
+                    remaining -= interval
+
+        if response is None:
+            if last_error:
+                raise last_error
+            break
 
         messages = response.get("messages", [])
 
@@ -189,26 +221,36 @@ def get_message_references(service, max_results, should_cancel=None):
 def is_retryable_error(error):
     """Determine whether a Gmail API error should be retried."""
 
-    status = getattr(error, "status_code", None)
+    if isinstance(error, str):
+        message = error.lower()
+    else:
+        status = getattr(error, "status_code", None)
 
-    if status is None:
-        status = getattr(
-            getattr(error, "resp", None),
-            "status",
-            None
-        )
+        if status is None:
+            status = getattr(
+                getattr(error, "resp", None),
+                "status",
+                None
+            )
 
-    if status in (429, 500, 502, 503, 504):
-        return True
+        if status in (429, 500, 502, 503, 504):
+            return True
 
-    message = str(error).lower()
+        message = str(error).lower()
 
     retryable_phrases = (
         "ratelimitexceeded",
         "userratelimitexceeded",
+        "quota exceeded",
         "too many concurrent requests",
         "backenderror",
-        "service unavailable"
+        "service unavailable",
+        "no response received",
+        "deadline exceeded",
+        "timeout",
+        "timed out",
+        "connection reset",
+        "transport"
     )
 
     return any(
@@ -501,6 +543,21 @@ def scan_emails(
             print(
                 f"[PHEASANT] Batch execution error: {error}"
             )
+            if is_retryable_error(error):
+                delay = min(
+                    INITIAL_RETRY_DELAY + (start // BATCH_SIZE),
+                    5
+                )
+                print(
+                    f"[PHEASANT] Waiting {delay}s before retrying failed messages..."
+                )
+                remaining = delay
+                while remaining > 0:
+                    if should_cancel and should_cancel():
+                        break
+                    interval = min(0.25, remaining)
+                    time.sleep(interval)
+                    remaining -= interval
 
         # Any request without a callback is treated as failed.
         for message_id in batch_ids:
